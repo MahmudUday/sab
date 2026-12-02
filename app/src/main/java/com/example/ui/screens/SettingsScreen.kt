@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.theme.ElectricBlue
@@ -356,7 +357,7 @@ fun SettingsScreen(
                                 )
                             }
                             Text(
-                                text = "Version 1.0 • Native Offline-First Android Build",
+                                text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Native Offline-First Android Build",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ElectricBlueBright
                             )
