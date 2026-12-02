@@ -23,18 +23,21 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses & install API 36.1
+      - name: Accept Android SDK licenses
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" >> "$SDK_DIR/licenses/android-sdk-license"
+          SDKMGR="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -n "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          fi
 
-      - name: Set up Gradle 9.3.1
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.3.1"
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
 
       - name: Prepare debug keystore
         run: |
@@ -54,7 +57,7 @@ jobs:
 
       - name: Run unit tests
         run: |
-          gradle :app:testDebugUnitTest \
+          ./gradlew :app:testDebugUnitTest \
             --tests "com.example.BackupSerializerTest" \
             --tests "com.example.ExampleUnitTest" \
             -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
@@ -63,7 +66,7 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          gradle :app:assembleDebug \
+          ./gradlew :app:assembleDebug \
             -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
             --no-daemon
@@ -84,7 +87,7 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks" \
-              gradle :app:assembleRelease \
+              ./gradlew :app:assembleRelease \
               -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
               -Dorg.gradle.workers.max=2 \
               --no-daemon
