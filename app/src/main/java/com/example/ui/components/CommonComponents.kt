@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,12 +34,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -47,18 +49,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.ElectricBlueContainer
-import com.example.ui.theme.OutlineIndustrial
-import com.example.ui.theme.StatusActiveColor
-import com.example.ui.theme.StatusActiveContainer
-import com.example.ui.theme.StatusResignedColor
-import com.example.ui.theme.StatusResignedContainer
-import com.example.ui.theme.StatusTerminatedColor
-import com.example.ui.theme.StatusTerminatedContainer
-import com.example.ui.theme.VerificationAmber
-import com.example.ui.theme.VerificationAmberContainer
+import com.example.ui.theme.SabTheme
 import java.io.File
 
 @Composable
@@ -68,6 +59,7 @@ fun BrandHeader(
     onTitleTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val sabColors = SabTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
@@ -91,7 +83,7 @@ fun BrandHeader(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(ElectricBlue)
+                        .background(sabColors.accent)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
@@ -110,11 +102,15 @@ fun BrandHeader(
             )
         }
 
-        AnimatedVisibility(visible = isManagementMode) {
+        AnimatedVisibility(
+            visible = isManagementMode,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
             Surface(
-                color = ElectricBlueContainer,
+                color = sabColors.accentContainer,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, ElectricBlue),
+                border = BorderStroke(1.dp, sabColors.accent),
                 modifier = Modifier.testTag("management_mode_badge")
             ) {
                 Row(
@@ -124,14 +120,14 @@ fun BrandHeader(
                     Icon(
                         imageVector = Icons.Outlined.AdminPanelSettings,
                         contentDescription = "Management Mode Active",
-                        tint = ElectricBlueBright,
+                        tint = sabColors.accentSoft,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "MANAGE",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ElectricBlueBright
+                        color = sabColors.accentSoft
                     )
                 }
             }
@@ -147,6 +143,7 @@ fun EmployeeAvatar(
     needsVerification: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val sabColors = SabTheme.colors
     val initials = remember(fullName) {
         fullName.trim()
             .split(Regex("\\s+"))
@@ -169,21 +166,21 @@ fun EmployeeAvatar(
                 modifier = Modifier
                     .size(size)
                     .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, OutlineIndustrial, RoundedCornerShape(14.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
             )
         } else {
             Box(
                 modifier = Modifier
                     .size(size)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(ElectricBlueContainer)
-                    .border(1.dp, ElectricBlue.copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
+                    .background(sabColors.accentContainer)
+                    .border(1.dp, sabColors.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = initials,
                     style = if (size >= 72.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
-                    color = ElectricBlueBright,
+                    color = sabColors.accentSoft,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -195,7 +192,7 @@ fun EmployeeAvatar(
                     .align(Alignment.TopEnd)
                     .size(14.dp)
                     .clip(CircleShape)
-                    .background(VerificationAmber)
+                    .background(sabColors.verificationAmber)
                     .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
@@ -215,16 +212,17 @@ fun StatusBadge(
     status: EmploymentStatus,
     modifier: Modifier = Modifier
 ) {
+    val sabColors = SabTheme.colors
     val (bg, fg) = when (status) {
-        EmploymentStatus.ACTIVE -> StatusActiveContainer to StatusActiveColor
-        EmploymentStatus.RESIGNED -> StatusResignedContainer to StatusResignedColor
-        EmploymentStatus.TERMINATED -> StatusTerminatedContainer to StatusTerminatedColor
+        EmploymentStatus.ACTIVE -> sabColors.statusActiveContainer to sabColors.statusActive
+        EmploymentStatus.RESIGNED -> sabColors.statusResignedContainer to sabColors.statusResigned
+        EmploymentStatus.TERMINATED -> sabColors.statusTerminatedContainer to sabColors.statusTerminated
     }
 
     Surface(
         color = bg,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.4f)),
         modifier = modifier
     ) {
         Text(
@@ -243,6 +241,7 @@ fun EmployeeRowCard(
     modifier: Modifier = Modifier,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
+    val sabColors = SabTheme.colors
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.medium,
@@ -261,7 +260,7 @@ fun EmployeeRowCard(
                 EmployeeAvatar(
                     fullName = employee.fullName,
                     photoPath = employee.photoPath,
-                    size = 50.dp,
+                    size = 48.dp,
                     needsVerification = employee.needsVerification
                 )
 
@@ -271,19 +270,19 @@ fun EmployeeRowCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = employee.employeeId,
+                            text = "ID ${employee.employeeId}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = ElectricBlueBright
+                            color = sabColors.accentSoft
                         )
                         if (employee.needsVerification) {
                             Surface(
-                                color = VerificationAmberContainer,
+                                color = sabColors.verificationAmberContainer,
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
                                     text = "VERIFY",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = VerificationAmber,
+                                    color = sabColors.verificationAmber,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -299,12 +298,15 @@ fun EmployeeRowCard(
                         modifier = Modifier.padding(top = 2.dp)
                     )
 
-                    val subtitle = listOf(employee.designation, employee.department)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • ")
+                    val subtitle = remember(employee.designation, employee.department) {
+                        listOf(employee.designation, employee.department)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • ")
+                            .ifBlank { "No designation" }
+                    }
 
                     Text(
-                        text = subtitle.ifBlank { "No designation" },
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -337,13 +339,14 @@ fun EmployeeRowCard(
 
 @Composable
 fun EmptyDirectoryNotice(
-    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.Badge,
+    icon: ImageVector = Icons.Outlined.Badge,
     title: String,
     description: String,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val sabColors = SabTheme.colors
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.large,
@@ -360,13 +363,13 @@ fun EmptyDirectoryNotice(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(ElectricBlueContainer),
+                    .background(sabColors.accentContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = ElectricBlueBright,
+                    tint = sabColors.accentSoft,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -408,6 +411,7 @@ fun ConfirmationDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val sabColors = SabTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -416,7 +420,7 @@ fun ConfirmationDialog(
                 Icon(
                     imageVector = if (isDestructive) Icons.Outlined.ErrorOutline else Icons.Outlined.VerifiedUser,
                     contentDescription = null,
-                    tint = if (isDestructive) StatusTerminatedColor else ElectricBlueBright,
+                    tint = if (isDestructive) sabColors.statusTerminated else sabColors.accentSoft,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -438,8 +442,8 @@ fun ConfirmationDialog(
             Button(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isDestructive) StatusTerminatedColor else ElectricBlue,
-                    contentColor = if (isDestructive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+                    containerColor = if (isDestructive) sabColors.statusTerminated else sabColors.accent,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 modifier = Modifier.testTag("dialog_confirm_button")
             ) {

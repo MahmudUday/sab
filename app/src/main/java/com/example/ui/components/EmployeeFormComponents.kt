@@ -46,11 +46,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryViewModel.ImportPreview
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.StatusResignedColor
-import com.example.ui.theme.StatusTerminatedColor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -162,7 +159,7 @@ fun EmployeeFormDialog(
                     onValueChange = { if (!isEdit) employeeId = it },
                     enabled = !isEdit,
                     label = { Text("Employee ID *") },
-                    placeholder = { Text("e.g. SAB-001") },
+                    placeholder = { Text("e.g. 5201") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -183,7 +180,7 @@ fun EmployeeFormDialog(
                     value = designation,
                     onValueChange = { designation = it },
                     label = { Text("Designation *") },
-                    placeholder = { Text("e.g. Plating Operator") },
+                    placeholder = { Text("e.g. Operator") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -194,7 +191,7 @@ fun EmployeeFormDialog(
                     value = department,
                     onValueChange = { department = it },
                     label = { Text("Department") },
-                    placeholder = { Text("e.g. Chrome Line / QC") },
+                    placeholder = { Text("e.g. Electroplating") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -303,12 +300,13 @@ fun DepartureStatusDialog(
     onConfirm: (leavingDate: String, departureRemarks: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val sabColors = SabTheme.colors
     var leavingDate by remember { mutableStateOf(todayIsoDate()) }
     var departureRemarks by remember { mutableStateOf("") }
     val statusColor = if (targetStatus == EmploymentStatus.RESIGNED) {
-        StatusResignedColor
+        sabColors.statusResigned
     } else {
-        StatusTerminatedColor
+        sabColors.statusTerminated
     }
 
     AlertDialog(
@@ -362,7 +360,7 @@ fun DepartureStatusDialog(
                 onClick = { onConfirm(leavingDate, departureRemarks) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = statusColor,
-                    contentColor = MaterialTheme.colorScheme.background
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 modifier = Modifier.testTag("departure_confirm_button")
             ) {
@@ -384,6 +382,7 @@ fun ImportPreviewDialog(
     onReplaceAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val sabColors = SabTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -401,14 +400,14 @@ fun ImportPreviewDialog(
                 )
                 if (preview.duplicateCount > 0) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        color = sabColors.statusResignedContainer,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, StatusResignedColor.copy(alpha = 0.5f))
+                        border = BorderStroke(1.dp, sabColors.statusResigned.copy(alpha = 0.5f))
                     ) {
                         Text(
                             text = "${preview.duplicateCount} records match existing Employee IDs and will be skipped in Merge mode to prevent duplicates.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = StatusResignedColor,
+                            color = sabColors.statusResigned,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
@@ -425,14 +424,14 @@ fun ImportPreviewDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onReplaceAll,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusTerminatedColor),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
                     modifier = Modifier.testTag("import_replace_button")
                 ) {
                     Text("Replace")
                 }
                 Button(
                     onClick = onMergeSkipDuplicates,
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                    colors = ButtonDefaults.buttonColors(containerColor = sabColors.accent),
                     modifier = Modifier.testTag("import_merge_button")
                 ) {
                     Text("Merge")
@@ -474,7 +473,7 @@ fun PasteRosterDialog(
                     value = rawText,
                     onValueChange = { rawText = it },
                     label = { Text("Roster Data") },
-                    placeholder = { Text("SAB-001,John Doe,Plating Operator,Chrome Line") },
+                    placeholder = { Text("5201,John Doe,Operator,Electroplating") },
                     minLines = 5,
                     maxLines = 8,
                     modifier = Modifier

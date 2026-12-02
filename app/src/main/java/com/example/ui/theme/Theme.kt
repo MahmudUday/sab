@@ -1,59 +1,181 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("System Default"),
+    DARK("AMOLED Dark"),
+    LIGHT("Clean Light");
+
+    companion object {
+        fun fromString(value: String?): ThemeMode {
+            return entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: DARK
+        }
+    }
+}
+
+@Immutable
+data class SabSemanticColors(
+    val isDark: Boolean,
+    val accent: Color,
+    val accentSoft: Color,
+    val accentContainer: Color,
+    val statusActive: Color,
+    val statusActiveContainer: Color,
+    val statusResigned: Color,
+    val statusResignedContainer: Color,
+    val statusTerminated: Color,
+    val statusTerminatedContainer: Color,
+    val verificationAmber: Color,
+    val verificationAmberContainer: Color
+)
+
+private val DarkSemanticColors = SabSemanticColors(
+    isDark = true,
+    accent = ElectricBlue,
+    accentSoft = ElectricBlueBright,
+    accentContainer = ElectricBlueContainerDark,
+    statusActive = DarkStatusActive,
+    statusActiveContainer = DarkStatusActiveContainer,
+    statusResigned = DarkStatusResigned,
+    statusResignedContainer = DarkStatusResignedContainer,
+    statusTerminated = DarkStatusTerminated,
+    statusTerminatedContainer = DarkStatusTerminatedContainer,
+    verificationAmber = DarkVerificationAmber,
+    verificationAmberContainer = DarkVerificationAmberContainer
+)
+
+private val LightSemanticColors = SabSemanticColors(
+    isDark = false,
+    accent = ProBlue,
+    accentSoft = ProBlueVibrant,
+    accentContainer = LightBlueContainer,
+    statusActive = LightStatusActive,
+    statusActiveContainer = LightStatusActiveContainer,
+    statusResigned = LightStatusResigned,
+    statusResignedContainer = LightStatusResignedContainer,
+    statusTerminated = LightStatusTerminated,
+    statusTerminatedContainer = LightStatusTerminatedContainer,
+    verificationAmber = LightVerificationAmber,
+    verificationAmberContainer = LightVerificationAmberContainer
+)
+
+val LocalSabColors = staticCompositionLocalOf { DarkSemanticColors }
+
+object SabTheme {
+    val colors: SabSemanticColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalSabColors.current
+}
 
 private val SabAmoledColorScheme = darkColorScheme(
     primary = ElectricBlue,
     onPrimary = AmoledBlack,
-    primaryContainer = ElectricBlueContainer,
+    primaryContainer = ElectricBlueContainerDark,
     onPrimaryContainer = ElectricBlueBright,
     secondary = ElectricBlueBright,
     onSecondary = AmoledBlack,
-    secondaryContainer = SurfaceElevated,
-    onSecondaryContainer = TextPrimary,
-    tertiary = StatusActiveColor,
+    secondaryContainer = DarkSurfaceElevated,
+    onSecondaryContainer = DarkTextPrimary,
+    tertiary = DarkStatusActive,
     onTertiary = AmoledBlack,
-    tertiaryContainer = StatusActiveContainer,
-    onTertiaryContainer = StatusActiveColor,
+    tertiaryContainer = DarkStatusActiveContainer,
+    onTertiaryContainer = DarkStatusActive,
     background = AmoledBlack,
-    onBackground = TextPrimary,
-    surface = SurfaceObsidian,
-    onSurface = TextPrimary,
-    surfaceVariant = SurfaceCard,
-    onSurfaceVariant = TextSecondary,
+    onBackground = DarkTextPrimary,
+    surface = DarkSurfaceObsidian,
+    onSurface = DarkTextPrimary,
+    surfaceVariant = DarkSurfaceCard,
+    onSurfaceVariant = DarkTextSecondary,
     surfaceContainerLowest = AmoledBlack,
-    surfaceContainerLow = SurfaceObsidian,
-    surfaceContainer = SurfaceCard,
-    surfaceContainerHigh = SurfaceElevated,
-    surfaceContainerHighest = SurfaceHighest,
-    outline = OutlineIndustrial,
-    outlineVariant = OutlineSubtle,
-    error = StatusTerminatedColor,
-    onError = TextPrimary,
-    errorContainer = StatusTerminatedContainer,
-    onErrorContainer = StatusTerminatedColor
+    surfaceContainerLow = DarkSurfaceObsidian,
+    surfaceContainer = DarkSurfaceCard,
+    surfaceContainerHigh = DarkSurfaceElevated,
+    surfaceContainerHighest = DarkSurfaceHighest,
+    outline = DarkOutlineIndustrial,
+    outlineVariant = DarkOutlineSubtle,
+    error = DarkStatusTerminated,
+    onError = DarkTextPrimary,
+    errorContainer = DarkStatusTerminatedContainer,
+    onErrorContainer = DarkStatusTerminated
+)
+
+private val SabLightColorScheme = lightColorScheme(
+    primary = ProBlue,
+    onPrimary = Color.White,
+    primaryContainer = LightBlueContainer,
+    onPrimaryContainer = ProBlue,
+    secondary = ProBlueVibrant,
+    onSecondary = Color.White,
+    secondaryContainer = LightSurfaceElevated,
+    onSecondaryContainer = LightTextPrimary,
+    tertiary = LightStatusActive,
+    onTertiary = Color.White,
+    tertiaryContainer = LightStatusActiveContainer,
+    onTertiaryContainer = LightStatusActive,
+    background = LightBackground,
+    onBackground = LightTextPrimary,
+    surface = LightSurface,
+    onSurface = LightTextPrimary,
+    surfaceVariant = LightSurfaceCard,
+    onSurfaceVariant = LightTextSecondary,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = LightSurface,
+    surfaceContainer = LightSurfaceCard,
+    surfaceContainerHigh = LightSurfaceElevated,
+    surfaceContainerHighest = LightSurfaceHighest,
+    outline = LightOutlineIndustrial,
+    outlineVariant = LightOutlineSubtle,
+    error = LightStatusTerminated,
+    onError = Color.White,
+    errorContainer = LightStatusTerminatedContainer,
+    onErrorContainer = LightStatusTerminated
 )
 
 val SabShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
     large = RoundedCornerShape(18.dp),
     extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
+fun isResolvedDarkTheme(themeMode: ThemeMode): Boolean {
+    return when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+    }
+}
+
+@Composable
 fun SabElectroplatersTheme(
+    themeMode: ThemeMode = ThemeMode.DARK,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = SabAmoledColorScheme,
-        typography = SabTypography,
-        shapes = SabShapes,
-        content = content
-    )
+    val useDark = isResolvedDarkTheme(themeMode)
+    val colorScheme = if (useDark) SabAmoledColorScheme else SabLightColorScheme
+    val semanticColors = if (useDark) DarkSemanticColors else LightSemanticColors
+
+    CompositionLocalProvider(LocalSabColors provides semanticColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = SabTypography,
+            shapes = SabShapes,
+            content = content
+        )
+    }
 }

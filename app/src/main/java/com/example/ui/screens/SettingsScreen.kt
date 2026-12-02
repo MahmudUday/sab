@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,10 +21,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.ContentPasteGo
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.RestorePage
 import androidx.compose.material.icons.outlined.TableView
@@ -53,10 +56,8 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.ConfirmationDialog
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.ElectricBlueContainer
-import com.example.ui.theme.StatusTerminatedColor
+import com.example.ui.theme.SabTheme
+import com.example.ui.theme.ThemeMode
 import com.example.ui.viewmodel.DirectoryUiState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -67,6 +68,7 @@ import java.util.Locale
 fun SettingsScreen(
     uiState: DirectoryUiState,
     onTitleTap: () -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onToggleManagementMode: (Boolean) -> Unit,
     onBackupReminderDaysChange: (Int) -> Unit,
     onAddEmployeeClick: () -> Unit,
@@ -78,6 +80,7 @@ fun SettingsScreen(
     onClearAllRecords: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val sabColors = SabTheme.colors
     var showClearDatabaseConfirm by remember { mutableStateOf(false) }
 
     Box(
@@ -92,7 +95,7 @@ fun SettingsScreen(
                 .widthIn(max = 720.dp)
         ) {
             BrandHeader(
-                subtitle = "Settings • Management, Backup & About",
+                subtitle = "Settings • Appearance, Management & Backup",
                 isManagementMode = uiState.isManagementMode,
                 onTitleTap = onTitleTap
             )
@@ -102,14 +105,80 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Appearance / Theme Selector
+                item(key = "appearance") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = MaterialTheme.shapes.large,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Palette,
+                                    contentDescription = "Appearance",
+                                    tint = sabColors.accentSoft,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Appearance & Theme",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = "Choose AMOLED Dark, Clean Light, or follow your device",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    Triple(ThemeMode.LIGHT, "Light", Icons.Outlined.LightMode),
+                                    Triple(ThemeMode.DARK, "Dark", Icons.Outlined.DarkMode),
+                                    Triple(ThemeMode.SYSTEM, "System Default", Icons.Outlined.BrightnessAuto)
+                                ).forEach { (mode, label, icon) ->
+                                    val selected = uiState.themeMode == mode
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { onThemeModeChange(mode) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = label,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = { Text(label) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = sabColors.accentContainer,
+                                            selectedLabelColor = sabColors.accentSoft,
+                                            selectedLeadingIconColor = sabColors.accentSoft
+                                        ),
+                                        modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Hidden Management Mode Control
-                item {
+                item(key = "management") {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = MaterialTheme.shapes.large,
                         border = BorderStroke(
                             1.dp,
-                            if (uiState.isManagementMode) ElectricBlue else MaterialTheme.colorScheme.outlineVariant
+                            if (uiState.isManagementMode) sabColors.accent else MaterialTheme.colorScheme.outlineVariant
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -129,7 +198,7 @@ fun SettingsScreen(
                                     Icon(
                                         imageVector = Icons.Outlined.AdminPanelSettings,
                                         contentDescription = "Management Mode",
-                                        tint = ElectricBlueBright,
+                                        tint = sabColors.accentSoft,
                                         modifier = Modifier.size(24.dp)
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
@@ -183,7 +252,7 @@ fun SettingsScreen(
                 }
 
                 // Backup & Data Management
-                item {
+                item(key = "backup") {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = MaterialTheme.shapes.large,
@@ -211,7 +280,7 @@ fun SettingsScreen(
                             Text(
                                 text = lastBackupLabel,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ElectricBlueBright
+                                color = sabColors.accentSoft
                             )
 
                             Button(
@@ -281,8 +350,8 @@ fun SettingsScreen(
                                         onClick = { onBackupReminderDaysChange(days) },
                                         label = { Text(label) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = ElectricBlueContainer,
-                                            selectedLabelColor = ElectricBlueBright
+                                            selectedContainerColor = sabColors.accentContainer,
+                                            selectedLabelColor = sabColors.accentSoft
                                         ),
                                         modifier = Modifier.testTag("reminder_chip_$days")
                                     )
@@ -292,13 +361,13 @@ fun SettingsScreen(
                     }
                 }
 
-                // Danger Zone (only when Management Mode is ON & records exist)
-                item {
+                // Danger Zone
+                item(key = "danger") {
                     AnimatedVisibility(visible = uiState.isManagementMode && uiState.totalCount > 0) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             shape = MaterialTheme.shapes.large,
-                            border = BorderStroke(1.dp, StatusTerminatedColor.copy(alpha = 0.45f)),
+                            border = BorderStroke(1.dp, sabColors.statusTerminated.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -308,7 +377,7 @@ fun SettingsScreen(
                                 Text(
                                     text = "Danger Zone",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = StatusTerminatedColor
+                                    color = sabColors.statusTerminated
                                 )
                                 Text(
                                     text = "Export a JSON backup before clearing local records.",
@@ -317,7 +386,7 @@ fun SettingsScreen(
                                 )
                                 OutlinedButton(
                                     onClick = { showClearDatabaseConfirm = true },
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusTerminatedColor),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("clear_database_button")
@@ -332,7 +401,7 @@ fun SettingsScreen(
                 }
 
                 // About App Section
-                item {
+                item(key = "about") {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = MaterialTheme.shapes.large,
@@ -347,7 +416,7 @@ fun SettingsScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Info,
                                     contentDescription = "About App",
-                                    tint = ElectricBlueBright,
+                                    tint = sabColors.accentSoft,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -359,10 +428,10 @@ fun SettingsScreen(
                             Text(
                                 text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Native Offline-First Android Build",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = ElectricBlueBright
+                                color = sabColors.accentSoft
                             )
                             Text(
-                                text = "All employee profiles, photos, departure archives, and statistics are stored locally in an encrypted-sandbox SQLite database on this device. No cloud login, no internet connection, and no external servers required.",
+                                text = "All employee profiles, photos, departure archives, and statistics are stored locally on this device. No cloud login, no internet connection, and no external servers required.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -14,6 +14,7 @@ import com.example.data.repository.AddEmployeeResult
 import com.example.data.repository.BackupSerializer
 import com.example.data.repository.EmployeeRepository
 import com.example.data.repository.ImportSummary
+import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +53,9 @@ data class DirectoryUiState(
     val isManagementMode: Boolean = false,
     val lastBackupTimestamp: Long = 0L,
     val backupReminderDays: Int = 7,
-    val isBackupOverdue: Boolean = false
+    val isBackupOverdue: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val isLoading: Boolean = true
 )
 
 sealed class UiFeedbackEvent {
@@ -204,7 +207,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             isManagementMode = prefs.isManagementModeEnabled,
             lastBackupTimestamp = prefs.lastBackupTimestamp,
             backupReminderDays = prefs.backupReminderDays,
-            isBackupOverdue = overdue
+            isBackupOverdue = overdue,
+            themeMode = prefs.themeMode,
+            isLoading = false
         )
     }
 
@@ -264,6 +269,12 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             settingsStore.setBackupReminderDays(days)
             val label = if (days <= 0) "disabled" else "every $days days"
             _events.emit(UiFeedbackEvent.ShowSnackbar("Backup reminder set to $label"))
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            settingsStore.setThemeMode(mode)
         }
     }
 

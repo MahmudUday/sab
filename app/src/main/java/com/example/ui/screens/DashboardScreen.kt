@@ -50,17 +50,7 @@ import com.example.data.model.EmploymentStatus
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.ElectricBlueContainer
-import com.example.ui.theme.StatusActiveColor
-import com.example.ui.theme.StatusActiveContainer
-import com.example.ui.theme.StatusResignedColor
-import com.example.ui.theme.StatusResignedContainer
-import com.example.ui.theme.StatusTerminatedColor
-import com.example.ui.theme.StatusTerminatedContainer
-import com.example.ui.theme.VerificationAmber
-import com.example.ui.theme.VerificationAmberContainer
+import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DesignationStat
 import com.example.ui.viewmodel.DirectoryUiState
 
@@ -76,6 +66,8 @@ fun DashboardScreen(
     onOpenSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val sabColors = SabTheme.colors
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -89,7 +81,7 @@ fun DashboardScreen(
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
+            item(key = "header", contentType = "header") {
                 BrandHeader(
                     subtitle = "Workforce Operations • Offline Directory",
                     isManagementMode = uiState.isManagementMode,
@@ -97,12 +89,24 @@ fun DashboardScreen(
                 )
             }
 
-            item {
+            if (uiState.isLoading) {
+                item(key = "loading_indicator", contentType = "loading") {
+                    LinearProgressIndicator(
+                        color = sabColors.accent,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    )
+                }
+            }
+
+            item(key = "backup_banner", contentType = "banner") {
                 AnimatedVisibility(visible = uiState.isBackupOverdue) {
                     Surface(
-                        color = ElectricBlueContainer,
+                        color = sabColors.accentContainer,
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.6f)),
+                        border = BorderStroke(1.dp, sabColors.accent.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -116,7 +120,7 @@ fun DashboardScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Backup,
                                 contentDescription = "Backup reminder",
-                                tint = ElectricBlueBright,
+                                tint = sabColors.accentSoft,
                                 modifier = Modifier.size(24.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
@@ -137,7 +141,7 @@ fun DashboardScreen(
                             }
                             TextButton(
                                 onClick = onBackupNowClick,
-                                colors = ButtonDefaults.textButtonColors(contentColor = ElectricBlueBright),
+                                colors = ButtonDefaults.textButtonColors(contentColor = sabColors.accentSoft),
                                 modifier = Modifier.testTag("backup_now_banner_button")
                             ) {
                                 Text("Backup")
@@ -148,7 +152,7 @@ fun DashboardScreen(
             }
 
             // 2x2 KPI Summary Cards
-            item {
+            item(key = "kpi_grid", contentType = "kpi") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -163,8 +167,8 @@ fun DashboardScreen(
                             title = "Total Employees",
                             count = uiState.totalCount,
                             icon = Icons.Outlined.Groups,
-                            accentColor = ElectricBlueBright,
-                            containerColor = ElectricBlueContainer,
+                            accentColor = sabColors.accentSoft,
+                            containerColor = sabColors.accentContainer,
                             onClick = { onNavigateToDirectoryWithStatus(null) },
                             modifier = Modifier
                                 .weight(1f)
@@ -174,8 +178,8 @@ fun DashboardScreen(
                             title = "Active",
                             count = uiState.activeCount,
                             icon = Icons.Outlined.CheckCircleOutline,
-                            accentColor = StatusActiveColor,
-                            containerColor = StatusActiveContainer,
+                            accentColor = sabColors.statusActive,
+                            containerColor = sabColors.statusActiveContainer,
                             onClick = { onNavigateToDirectoryWithStatus(EmploymentStatus.ACTIVE) },
                             modifier = Modifier
                                 .weight(1f)
@@ -190,8 +194,8 @@ fun DashboardScreen(
                             title = "Resigned",
                             count = uiState.resignedCount,
                             icon = Icons.Outlined.ExitToApp,
-                            accentColor = StatusResignedColor,
-                            containerColor = StatusResignedContainer,
+                            accentColor = sabColors.statusResigned,
+                            containerColor = sabColors.statusResignedContainer,
                             onClick = { onNavigateToDirectoryWithStatus(EmploymentStatus.RESIGNED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -201,8 +205,8 @@ fun DashboardScreen(
                             title = "Terminated",
                             count = uiState.terminatedCount,
                             icon = Icons.Outlined.Block,
-                            accentColor = StatusTerminatedColor,
-                            containerColor = StatusTerminatedContainer,
+                            accentColor = sabColors.statusTerminated,
+                            containerColor = sabColors.statusTerminatedContainer,
                             onClick = { onNavigateToDirectoryWithStatus(EmploymentStatus.TERMINATED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -213,11 +217,11 @@ fun DashboardScreen(
             }
 
             if (uiState.verificationFlaggedEmployees.isNotEmpty()) {
-                item {
+                item(key = "verification_banner", contentType = "banner") {
                     Surface(
-                        color = VerificationAmberContainer,
+                        color = sabColors.verificationAmberContainer,
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, VerificationAmber.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, sabColors.verificationAmber.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -230,12 +234,12 @@ fun DashboardScreen(
                             Icon(
                                 imageVector = Icons.Outlined.WarningAmber,
                                 contentDescription = "Verification needed",
-                                tint = VerificationAmber
+                                tint = sabColors.verificationAmber
                             )
                             Text(
-                                text = "${uiState.verificationFlaggedEmployees.size} imported record(s) flagged for manual verification.",
+                                text = "${uiState.verificationFlaggedEmployees.size} record(s) flagged for manual verification.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = VerificationAmber,
+                                color = sabColors.verificationAmber,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -243,8 +247,8 @@ fun DashboardScreen(
                 }
             }
 
-            if (uiState.totalCount == 0) {
-                item {
+            if (!uiState.isLoading && uiState.totalCount == 0) {
+                item(key = "empty_notice", contentType = "empty") {
                     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         EmptyDirectoryNotice(
                             icon = Icons.Outlined.Badge,
@@ -259,9 +263,8 @@ fun DashboardScreen(
                         )
                     }
                 }
-            } else {
-                // Designation-wise Statistics
-                item {
+            } else if (uiState.totalCount > 0) {
+                item(key = "designation_header", contentType = "section_header") {
                     SectionHeader(
                         title = "Designation Breakdown",
                         trailing = "${uiState.designationStats.size} roles",
@@ -269,7 +272,7 @@ fun DashboardScreen(
                     )
                 }
 
-                item {
+                item(key = "designation_card", contentType = "designation_stats") {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = MaterialTheme.shapes.large,
@@ -294,8 +297,7 @@ fun DashboardScreen(
                     }
                 }
 
-                // Recently Added Employees
-                item {
+                item(key = "recent_header", contentType = "section_header") {
                     SectionHeader(
                         title = "Recently Added",
                         trailing = "Latest ${uiState.recentlyAddedEmployees.size}",
@@ -305,7 +307,8 @@ fun DashboardScreen(
 
                 items(
                     items = uiState.recentlyAddedEmployees,
-                    key = { "recent_${it.employeeId}" }
+                    key = { "recent_${it.employeeId}" },
+                    contentType = { "employee_card" }
                 ) { employee ->
                     EmployeeRowCard(
                         employee = employee,
@@ -381,6 +384,7 @@ private fun DesignationStatRow(
     maxCount: Int,
     onClick: () -> Unit
 ) {
+    val sabColors = SabTheme.colors
     val progress = stat.count.toFloat() / maxCount.toFloat()
     Column(
         modifier = Modifier
@@ -407,13 +411,13 @@ private fun DesignationStatRow(
             Text(
                 text = "${stat.count} (${stat.activeCount} active)",
                 style = MaterialTheme.typography.labelMedium,
-                color = ElectricBlueBright
+                color = sabColors.accentSoft
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
         LinearProgressIndicator(
             progress = { progress },
-            color = ElectricBlue,
+            color = sabColors.accent,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             strokeCap = StrokeCap.Round,
             modifier = Modifier

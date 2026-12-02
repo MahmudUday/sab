@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -42,9 +47,7 @@ import com.example.data.model.EmploymentStatus
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.ElectricBlueContainer
+import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryUiState
 
 @Composable
@@ -59,6 +62,8 @@ fun DirectoryScreen(
     onAddEmployeeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val sabColors = SabTheme.colors
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -85,7 +90,7 @@ fun DirectoryScreen(
                     Icon(
                         imageVector = Icons.Outlined.Search,
                         contentDescription = "Search",
-                        tint = ElectricBlueBright
+                        tint = sabColors.accentSoft
                     )
                 },
                 trailingIcon = {
@@ -104,7 +109,7 @@ fun DirectoryScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ElectricBlue,
+                    focusedBorderColor = sabColors.accent,
                     unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -122,7 +127,7 @@ fun DirectoryScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
+                item(key = "status_all") {
                     StatusFilterChip(
                         label = "All (${uiState.totalCount})",
                         selected = uiState.selectedStatusFilter == null,
@@ -130,7 +135,7 @@ fun DirectoryScreen(
                         testTag = "filter_status_all"
                     )
                 }
-                item {
+                item(key = "status_active") {
                     StatusFilterChip(
                         label = "Active (${uiState.activeCount})",
                         selected = uiState.selectedStatusFilter == EmploymentStatus.ACTIVE,
@@ -138,7 +143,7 @@ fun DirectoryScreen(
                         testTag = "filter_status_active"
                     )
                 }
-                item {
+                item(key = "status_resigned") {
                     StatusFilterChip(
                         label = "Resigned (${uiState.resignedCount})",
                         selected = uiState.selectedStatusFilter == EmploymentStatus.RESIGNED,
@@ -146,7 +151,7 @@ fun DirectoryScreen(
                         testTag = "filter_status_resigned"
                     )
                 }
-                item {
+                item(key = "status_terminated") {
                     StatusFilterChip(
                         label = "Terminated (${uiState.terminatedCount})",
                         selected = uiState.selectedStatusFilter == EmploymentStatus.TERMINATED,
@@ -163,19 +168,22 @@ fun DirectoryScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item {
+                    item(key = "role_all") {
                         FilterChip(
                             selected = uiState.selectedDesignationFilter == null,
                             onClick = { onDesignationFilterChange(null) },
                             label = { Text("All Roles") },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ElectricBlueContainer,
-                                selectedLabelColor = ElectricBlueBright
+                                selectedContainerColor = sabColors.accentContainer,
+                                selectedLabelColor = sabColors.accentSoft
                             ),
                             modifier = Modifier.testTag("filter_designation_all")
                         )
                     }
-                    items(uiState.availableDesignations) { designation ->
+                    items(
+                        items = uiState.availableDesignations,
+                        key = { "role_$it" }
+                    ) { designation ->
                         val isSelected = uiState.selectedDesignationFilter.equals(designation, ignoreCase = true)
                         FilterChip(
                             selected = isSelected,
@@ -184,8 +192,8 @@ fun DirectoryScreen(
                             },
                             label = { Text(designation) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ElectricBlueContainer,
-                                selectedLabelColor = ElectricBlueBright
+                                selectedContainerColor = sabColors.accentContainer,
+                                selectedLabelColor = sabColors.accentSoft
                             ),
                             modifier = Modifier.testTag("filter_designation_$designation")
                         )
@@ -224,6 +232,16 @@ fun DirectoryScreen(
                 }
             }
 
+            if (uiState.isLoading) {
+                LinearProgressIndicator(
+                    color = sabColors.accent,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
@@ -234,8 +252,8 @@ fun DirectoryScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (uiState.filteredEmployees.isEmpty()) {
-                    item {
+                if (!uiState.isLoading && uiState.filteredEmployees.isEmpty()) {
+                    item(key = "empty_directory", contentType = "empty") {
                         EmptyDirectoryNotice(
                             icon = Icons.Outlined.SearchOff,
                             title = if (uiState.totalCount == 0) "No Employees Yet" else "No Matching Employees",
@@ -251,7 +269,8 @@ fun DirectoryScreen(
                 } else {
                     items(
                         items = uiState.filteredEmployees,
-                        key = { it.employeeId }
+                        key = { it.employeeId },
+                        contentType = { "employee_card" }
                     ) { employee ->
                         EmployeeRowCard(
                             employee = employee,
@@ -262,16 +281,17 @@ fun DirectoryScreen(
             }
         }
 
-        // Hidden Management Mode FAB: never shown in normal browsing mode!
         AnimatedVisibility(
             visible = uiState.isManagementMode,
+            enter = fadeIn() + scaleIn(initialScale = 0.9f),
+            exit = fadeOut() + scaleOut(targetScale = 0.9f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
         ) {
             ExtendedFloatingActionButton(
                 onClick = onAddEmployeeClick,
-                containerColor = ElectricBlue,
+                containerColor = sabColors.accent,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(Icons.Outlined.Add, contentDescription = "Add Employee") },
                 text = { Text("Add Employee") },
@@ -288,13 +308,14 @@ private fun StatusFilterChip(
     onClick: () -> Unit,
     testTag: String
 ) {
+    val sabColors = SabTheme.colors
     FilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = ElectricBlueContainer,
-            selectedLabelColor = ElectricBlueBright
+            selectedContainerColor = sabColors.accentContainer,
+            selectedLabelColor = sabColors.accentSoft
         ),
         modifier = Modifier.testTag(testTag)
     )

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AddAPhoto
@@ -69,13 +68,7 @@ import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.DepartureStatusDialog
 import com.example.ui.components.EmployeeAvatar
 import com.example.ui.components.StatusBadge
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.StatusActiveColor
-import com.example.ui.theme.StatusResignedColor
-import com.example.ui.theme.StatusTerminatedColor
-import com.example.ui.theme.VerificationAmber
-import com.example.ui.theme.VerificationAmberContainer
+import com.example.ui.theme.SabTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,6 +85,7 @@ fun EmployeeProfileScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val sabColors = SabTheme.colors
     val context = LocalContext.current
     var pendingDepartureStatus by remember { mutableStateOf<EmploymentStatus?>(null) }
     var showRestoreConfirm by remember { mutableStateOf(false) }
@@ -138,7 +132,7 @@ fun EmployeeProfileScreen(
                         Icon(
                             imageVector = Icons.Outlined.Edit,
                             contentDescription = "Edit employee",
-                            tint = ElectricBlueBright
+                            tint = sabColors.accentSoft
                         )
                     }
                     IconButton(
@@ -148,7 +142,7 @@ fun EmployeeProfileScreen(
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,
                             contentDescription = "Delete employee",
-                            tint = StatusTerminatedColor
+                            tint = sabColors.statusTerminated
                         )
                     }
                 }
@@ -180,8 +174,7 @@ fun EmployeeProfileScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Identity Hero Card
-            item {
+            item(key = "hero") {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = MaterialTheme.shapes.large,
@@ -202,9 +195,9 @@ fun EmployeeProfileScreen(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Text(
-                            text = employee.employeeId,
+                            text = "ID ${employee.employeeId}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = ElectricBlueBright
+                            color = sabColors.accentSoft
                         )
 
                         Spacer(modifier = Modifier.height(4.dp))
@@ -267,11 +260,11 @@ fun EmployeeProfileScreen(
             }
 
             if (employee.needsVerification) {
-                item {
+                item(key = "verification") {
                     Surface(
-                        color = VerificationAmberContainer,
+                        color = sabColors.verificationAmberContainer,
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, VerificationAmber.copy(alpha = 0.55f)),
+                        border = BorderStroke(1.dp, sabColors.verificationAmber.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -282,20 +275,19 @@ fun EmployeeProfileScreen(
                             Icon(
                                 imageVector = Icons.Outlined.WarningAmber,
                                 contentDescription = "Needs verification",
-                                tint = VerificationAmber
+                                tint = sabColors.verificationAmber
                             )
                             Text(
                                 text = "Flagged for manual verification. Confirm original ID and spelling in Management Mode.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = VerificationAmber
+                                color = sabColors.verificationAmber
                             )
                         }
                     }
                 }
             }
 
-            // Core Employment Details
-            item {
+            item(key = "details") {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = MaterialTheme.shapes.large,
@@ -363,18 +355,17 @@ fun EmployeeProfileScreen(
                 }
             }
 
-            // Preserved Former Employee Info
             if (employee.status != EmploymentStatus.ACTIVE) {
                 val statusTint = if (employee.status == EmploymentStatus.RESIGNED) {
-                    StatusResignedColor
+                    sabColors.statusResigned
                 } else {
-                    StatusTerminatedColor
+                    sabColors.statusTerminated
                 }
-                item {
+                item(key = "departure") {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, statusTint.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, statusTint.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -402,13 +393,12 @@ fun EmployeeProfileScreen(
                 }
             }
 
-            // Management Controls: strictly hidden when Management Mode is OFF
-            item {
+            item(key = "management") {
                 AnimatedVisibility(visible = isManagementMode) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, sabColors.accent.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -418,7 +408,7 @@ fun EmployeeProfileScreen(
                             Text(
                                 text = "Management Controls",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = ElectricBlueBright
+                                color = sabColors.accentSoft
                             )
 
                             Button(
@@ -439,7 +429,7 @@ fun EmployeeProfileScreen(
                                 ) {
                                     OutlinedButton(
                                         onClick = { pendingDepartureStatus = EmploymentStatus.RESIGNED },
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusResignedColor),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusResigned),
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("profile_mark_resigned_button")
@@ -450,7 +440,7 @@ fun EmployeeProfileScreen(
                                     }
                                     OutlinedButton(
                                         onClick = { pendingDepartureStatus = EmploymentStatus.TERMINATED },
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusTerminatedColor),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("profile_mark_terminated_button")
@@ -463,7 +453,7 @@ fun EmployeeProfileScreen(
                             } else {
                                 OutlinedButton(
                                     onClick = { showRestoreConfirm = true },
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusActiveColor),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusActive),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("profile_restore_active_button")
@@ -476,7 +466,7 @@ fun EmployeeProfileScreen(
 
                             OutlinedButton(
                                 onClick = { showDeleteConfirm = true },
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusTerminatedColor),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("profile_delete_button")
@@ -542,6 +532,7 @@ private fun ProfileDetailRow(
     value: String,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val sabColors = SabTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -550,7 +541,7 @@ private fun ProfileDetailRow(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = ElectricBlueBright,
+            tint = sabColors.accentSoft,
             modifier = Modifier.size(20.dp)
         )
         Column(modifier = Modifier.weight(1f)) {

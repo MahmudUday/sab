@@ -40,7 +40,7 @@ import com.example.ui.components.BrandHeader
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
-import com.example.ui.theme.StatusActiveColor
+import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryUiState
 
 @Composable
@@ -51,6 +51,7 @@ fun FormerEmployeesScreen(
     onRestoreEmployee: (EmployeeEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val sabColors = SabTheme.colors
     var employeeToRestore by remember { mutableStateOf<EmployeeEntity?>(null) }
 
     Box(
@@ -76,7 +77,7 @@ fun FormerEmployeesScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (uiState.formerEmployees.isEmpty()) {
-                    item {
+                    item(key = "empty_former", contentType = "empty") {
                         EmptyDirectoryNotice(
                             icon = Icons.Outlined.History,
                             title = "No Former Employees",
@@ -86,7 +87,8 @@ fun FormerEmployeesScreen(
                 } else {
                     items(
                         items = uiState.formerEmployees,
-                        key = { "former_${it.employeeId}" }
+                        key = { "former_${it.employeeId}" },
+                        contentType = { "former_employee_card" }
                     ) { employee ->
                         EmployeeRowCard(
                             employee = employee,
@@ -129,13 +131,13 @@ fun FormerEmployeesScreen(
                                                 Icon(
                                                     imageVector = Icons.Outlined.Restore,
                                                     contentDescription = "Restore to Active",
-                                                    tint = StatusActiveColor,
+                                                    tint = sabColors.statusActive,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
                                                     text = "Restore to Active",
-                                                    color = StatusActiveColor
+                                                    color = sabColors.statusActive
                                                 )
                                             }
                                         }

@@ -43,4 +43,12 @@ class InitialEmployeeSeedTest {
         val partialMehedi = employees.filter { it.fullName.contains("mehedi", ignoreCase = true) }
         assertEquals(2, partialMehedi.size)
     }
+
+    @Test
+    fun themeModeParsingSupportsLightDarkAndSystem() {
+        assertEquals(com.example.ui.theme.ThemeMode.LIGHT, com.example.ui.theme.ThemeMode.fromString("LIGHT"))
+        assertEquals(com.example.ui.theme.ThemeMode.DARK, com.example.ui.theme.ThemeMode.fromString("DARK"))
+        assertEquals(com.example.ui.theme.ThemeMode.SYSTEM, com.example.ui.theme.ThemeMode.fromString("SYSTEM"))
+        assertEquals(com.example.ui.theme.ThemeMode.DARK, com.example.ui.theme.ThemeMode.fromString(null))
+    }
 }

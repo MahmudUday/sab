@@ -3,6 +3,10 @@ package com.example.ui.navigation
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,7 +48,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -54,6 +57,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.model.EmployeeEntity
+import com.example.data.model.EmploymentStatus
 import com.example.ui.components.EmployeeFormDialog
 import com.example.ui.components.ImportPreviewDialog
 import com.example.ui.components.PasteRosterDialog
@@ -62,8 +66,7 @@ import com.example.ui.screens.DirectoryScreen
 import com.example.ui.screens.EmployeeProfileScreen
 import com.example.ui.screens.FormerEmployeesScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.ElectricBlueContainer
+import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryViewModel
 import com.example.ui.viewmodel.UiFeedbackEvent
 import java.text.SimpleDateFormat
@@ -92,8 +95,9 @@ private val topLevelDestinations = listOf(
 
 @Composable
 fun SabAppRoot(
-    viewModel: DirectoryViewModel = viewModel()
+    viewModel: DirectoryViewModel
 ) {
+    val sabColors = SabTheme.colors
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val importPreview by viewModel.importPreviewState.collectAsStateWithLifecycle()
@@ -189,9 +193,9 @@ fun SabAppRoot(
                                 },
                                 label = { Text(dest.label) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = ElectricBlueBright,
-                                    selectedTextColor = ElectricBlueBright,
-                                    indicatorColor = ElectricBlueContainer,
+                                    selectedIconColor = sabColors.accentSoft,
+                                    selectedTextColor = sabColors.accentSoft,
+                                    indicatorColor = sabColors.accentContainer,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -225,9 +229,9 @@ fun SabAppRoot(
                                 },
                                 label = { Text(dest.label) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ElectricBlueBright,
-                                    selectedTextColor = ElectricBlueBright,
-                                    indicatorColor = ElectricBlueContainer,
+                                    selectedIconColor = sabColors.accentSoft,
+                                    selectedTextColor = sabColors.accentSoft,
+                                    indicatorColor = sabColors.accentContainer,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -240,7 +244,11 @@ fun SabAppRoot(
                 Box(modifier = Modifier.weight(1f)) {
                     NavHost(
                         navController = navController,
-                        startDestination = ROUTE_DASHBOARD
+                        startDestination = ROUTE_DASHBOARD,
+                        enterTransition = { fadeIn(animationSpec = tween(180)) },
+                        exitTransition = { fadeOut(animationSpec = tween(150)) },
+                        popEnterTransition = { fadeIn(animationSpec = tween(180)) },
+                        popExitTransition = { fadeOut(animationSpec = tween(150)) }
                     ) {
                         composable(ROUTE_DASHBOARD) {
                             DashboardScreen(
@@ -302,7 +310,7 @@ fun SabAppRoot(
                                 onRestoreEmployee = { employee ->
                                     viewModel.changeEmployeeStatus(
                                         employee = employee,
-                                        newStatus = com.example.data.model.EmploymentStatus.ACTIVE,
+                                        newStatus = EmploymentStatus.ACTIVE,
                                         leavingDate = null,
                                         departureRemarks = null
                                     )
@@ -314,6 +322,7 @@ fun SabAppRoot(
                             SettingsScreen(
                                 uiState = uiState,
                                 onTitleTap = viewModel::onAppTitleTapped,
+                                onThemeModeChange = viewModel::setThemeMode,
                                 onToggleManagementMode = viewModel::setManagementMode,
                                 onBackupReminderDaysChange = viewModel::setBackupReminderDays,
                                 onAddEmployeeClick = {
@@ -342,7 +351,19 @@ fun SabAppRoot(
 
                         composable(
                             route = ROUTE_PROFILE,
-                            arguments = listOf(navArgument("employeeId") { type = NavType.StringType })
+                            arguments = listOf(navArgument("employeeId") { type = NavType.StringType }),
+                            enterTransition = {
+                                slideIntoContainer(
+                                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                                    animationSpec = tween(220)
+                                ) + fadeIn(animationSpec = tween(180))
+                            },
+                            popExitTransition = {
+                                slideOutOfContainer(
+                                    towards = AnimatedContentTransitionScope.SlideDirection.End,
+                                    animationSpec = tween(200)
+                                ) + fadeOut(animationSpec = tween(160))
+                            }
                         ) { backStackEntry ->
                             val rawId = backStackEntry.arguments?.getString("employeeId").orEmpty()
                             val decodedId = Uri.decode(rawId)

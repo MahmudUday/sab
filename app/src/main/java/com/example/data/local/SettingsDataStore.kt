@@ -7,7 +7,9 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -17,7 +19,8 @@ data class AppPreferences(
     val lastBackupTimestamp: Long = 0L,
     val backupReminderDays: Int = 7,
     val isManagementModeEnabled: Boolean = false,
-    val hasSeededInitialRoster: Boolean = false
+    val hasSeededInitialRoster: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.DARK
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -26,6 +29,7 @@ class SettingsDataStore(private val context: Context) {
         val BACKUP_REMINDER_DAYS = intPreferencesKey("backup_reminder_days")
         val MANAGEMENT_MODE = booleanPreferencesKey("management_mode_enabled")
         val INITIAL_ROSTER_SEEDED = booleanPreferencesKey("initial_roster_seeded_v1")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -33,7 +37,8 @@ class SettingsDataStore(private val context: Context) {
             lastBackupTimestamp = prefs[Keys.LAST_BACKUP_TIMESTAMP] ?: 0L,
             backupReminderDays = prefs[Keys.BACKUP_REMINDER_DAYS] ?: 7,
             isManagementModeEnabled = prefs[Keys.MANAGEMENT_MODE] ?: false,
-            hasSeededInitialRoster = prefs[Keys.INITIAL_ROSTER_SEEDED] ?: false
+            hasSeededInitialRoster = prefs[Keys.INITIAL_ROSTER_SEEDED] ?: false,
+            themeMode = ThemeMode.fromString(prefs[Keys.THEME_MODE])
         )
     }
 
@@ -58,6 +63,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setInitialRosterSeeded(seeded: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.INITIAL_ROSTER_SEEDED] = seeded
+        }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = mode.name
         }
     }
 }
