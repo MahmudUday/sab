@@ -1,13 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +39,7 @@ import com.example.ui.components.BrandHeader
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
+import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryUiState
 
@@ -48,20 +48,19 @@ fun FormerEmployeesScreen(
     uiState: DirectoryUiState,
     onTitleTap: () -> Unit,
     onEmployeeClick: (String) -> Unit,
+    onQuickEditEmployee: (EmployeeEntity) -> Unit,
     onRestoreEmployee: (EmployeeEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sabColors = SabTheme.colors
     var employeeToRestore by remember { mutableStateOf<EmployeeEntity?>(null) }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.TopCenter
+    LiquidGlassBackdrop(
+        modifier = modifier.fillMaxSize()
     ) {
         Column(
             modifier = Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
@@ -93,14 +92,17 @@ fun FormerEmployeesScreen(
                         EmployeeRowCard(
                             employee = employee,
                             onClick = { onEmployeeClick(employee.employeeId) },
+                            onQuickEditClick = if (uiState.isManagementMode) {
+                                { onQuickEditEmployee(employee) }
+                            } else null,
                             trailingAction = {
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                                    shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
+                                    Column(modifier = Modifier.padding(11.dp)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -124,8 +126,10 @@ fun FormerEmployeesScreen(
                                             Spacer(modifier = Modifier.height(8.dp))
                                             OutlinedButton(
                                                 onClick = { employeeToRestore = employee },
+                                                shape = RoundedCornerShape(12.dp),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("restore_employee_${employee.employeeId}")
                                             ) {
                                                 Icon(

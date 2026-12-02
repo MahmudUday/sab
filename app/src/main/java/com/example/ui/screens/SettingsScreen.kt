@@ -1,16 +1,14 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -57,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.ConfirmationDialog
+import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.SabTheme
 import com.example.ui.theme.ThemeMode
 import com.example.ui.viewmodel.DirectoryUiState
@@ -86,14 +86,12 @@ fun SettingsScreen(
     val sabColors = SabTheme.colors
     var showClearDatabaseConfirm by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.TopCenter
+    LiquidGlassBackdrop(
+        modifier = modifier.fillMaxSize()
     ) {
         Column(
             modifier = Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
@@ -114,10 +112,9 @@ fun SettingsScreen(
             ) {
                 // Appearance / Theme Selector
                 item(key = "appearance") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    LiquidGlassCard(
                         shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        elevated = true,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -157,6 +154,7 @@ fun SettingsScreen(
                                     FilterChip(
                                         selected = selected,
                                         onClick = { onThemeModeChange(mode) },
+                                        shape = RoundedCornerShape(50),
                                         leadingIcon = {
                                             Icon(
                                                 imageVector = icon,
@@ -181,10 +179,10 @@ fun SettingsScreen(
                 // Active Management Mode Controls (ONLY shown when unlocked via hidden gesture)
                 if (uiState.isManagementMode) {
                     item(key = "management") {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        LiquidGlassCard(
                             shape = MaterialTheme.shapes.large,
-                            border = BorderStroke(1.dp, sabColors.accent),
+                            elevated = true,
+                            accentBorderColor = sabColors.accent,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -223,7 +221,10 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     OutlinedButton(
                                         onClick = onLockManagementMode,
-                                        modifier = Modifier.testTag("settings_lock_management_button")
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("settings_lock_management_button")
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Lock,
@@ -239,8 +240,10 @@ fun SettingsScreen(
 
                                 Button(
                                     onClick = onAddEmployeeClick,
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("settings_add_employee_button")
                                 ) {
                                     Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -250,8 +253,10 @@ fun SettingsScreen(
 
                                 OutlinedButton(
                                     onClick = onPasteRosterClick,
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("settings_paste_roster_button")
                                 ) {
                                     Icon(Icons.Outlined.ContentPasteGo, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -263,12 +268,10 @@ fun SettingsScreen(
                     }
                 }
 
-                // Backup & Data Management
+                // Backup & Data Export
                 item(key = "backup") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    LiquidGlassCard(
                         shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -297,8 +300,10 @@ fun SettingsScreen(
 
                             Button(
                                 onClick = onExportZipClick,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("export_zip_button")
                             ) {
                                 Icon(Icons.Outlined.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -308,8 +313,10 @@ fun SettingsScreen(
 
                             OutlinedButton(
                                 onClick = onExportJsonClick,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("export_json_button")
                             ) {
                                 Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -319,8 +326,10 @@ fun SettingsScreen(
 
                             OutlinedButton(
                                 onClick = onExportCsvClick,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("export_csv_button")
                             ) {
                                 Icon(Icons.Outlined.TableView, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -342,8 +351,10 @@ fun SettingsScreen(
 
                                 OutlinedButton(
                                     onClick = onImportZipClick,
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("import_zip_button")
                                 ) {
                                     Icon(Icons.Outlined.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -353,8 +364,10 @@ fun SettingsScreen(
 
                                 OutlinedButton(
                                     onClick = onImportJsonClick,
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("import_json_button")
                                 ) {
                                     Icon(Icons.Outlined.RestorePage, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -364,8 +377,10 @@ fun SettingsScreen(
 
                                 OutlinedButton(
                                     onClick = onImportCsvClick,
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("import_csv_button")
                                 ) {
                                     Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -395,6 +410,7 @@ fun SettingsScreen(
                                     FilterChip(
                                         selected = uiState.backupReminderDays == days,
                                         onClick = { onBackupReminderDaysChange(days) },
+                                        shape = RoundedCornerShape(50),
                                         label = { Text(label) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = sabColors.accentContainer,
@@ -411,10 +427,9 @@ fun SettingsScreen(
                 // Danger Zone (Management Mode only)
                 item(key = "danger") {
                     AnimatedVisibility(visible = uiState.isManagementMode && uiState.totalCount > 0) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        LiquidGlassCard(
                             shape = MaterialTheme.shapes.large,
-                            border = BorderStroke(1.dp, sabColors.statusTerminated.copy(alpha = 0.45f)),
+                            accentBorderColor = sabColors.statusTerminated,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -433,9 +448,11 @@ fun SettingsScreen(
                                 )
                                 OutlinedButton(
                                     onClick = { showClearDatabaseConfirm = true },
+                                    shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("clear_database_button")
                                 ) {
                                     Icon(Icons.Outlined.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -449,10 +466,8 @@ fun SettingsScreen(
 
                 // About App Section
                 item(key = "about") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    LiquidGlassCard(
                         shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -483,8 +498,8 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = RoundedCornerShape(8.dp)
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
                                     text = "Records Stored: ${uiState.totalCount} (${uiState.activeCount} Active • ${uiState.resignedCount} Resigned • ${uiState.terminatedCount} Terminated)",

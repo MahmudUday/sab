@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,10 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +53,7 @@ import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryViewModel.ImportPreview
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,6 +62,7 @@ fun todayIsoDate(): String {
     return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EmployeeFormDialog(
     initialEmployee: EmployeeEntity? = null,
@@ -69,10 +76,15 @@ fun EmployeeFormDialog(
         joiningDate: String,
         contactNumber: String,
         remarks: String,
+        status: EmploymentStatus,
+        leavingDate: String?,
+        departureRemarks: String?,
         needsVerification: Boolean,
-        pendingPhotoUri: Uri?
+        pendingPhotoUri: Uri?,
+        removeExistingPhoto: Boolean
     ) -> Unit
 ) {
+    val sabColors = SabTheme.colors
     val isEdit = initialEmployee != null
     var employeeId by remember(initialEmployee) { mutableStateOf(initialEmployee?.employeeId.orEmpty()) }
     var fullName by remember(initialEmployee) { mutableStateOf(initialEmployee?.fullName.orEmpty()) }
@@ -81,18 +93,32 @@ fun EmployeeFormDialog(
     var joiningDate by remember(initialEmployee) { mutableStateOf(initialEmployee?.joiningDate.orEmpty()) }
     var contactNumber by remember(initialEmployee) { mutableStateOf(initialEmployee?.contactNumber.orEmpty()) }
     var remarks by remember(initialEmployee) { mutableStateOf(initialEmployee?.remarks.orEmpty()) }
+    var status by remember(initialEmployee) { mutableStateOf(initialEmployee?.status ?: EmploymentStatus.ACTIVE) }
+    var leavingDate by remember(initialEmployee) { mutableStateOf(initialEmployee?.leavingDate.orEmpty()) }
+    var departureRemarks by remember(initialEmployee) { mutableStateOf(initialEmployee?.departureRemarks.orEmpty()) }
     var needsVerification by remember(initialEmployee) { mutableStateOf(initialEmployee?.needsVerification ?: false) }
-    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+
+    var pendingPhotoUri by remember(initialEmployee) { mutableStateOf<Uri?>(null) }
+    var removeExistingPhoto by remember(initialEmployee) { mutableStateOf(false) }
+
+    val hasExistingPhoto = remember(initialEmployee?.photoPath, removeExistingPhoto) {
+        !removeExistingPhoto && initialEmployee?.photoPath?.let { File(it).exists() } == true
+    }
+    val hasAnyPhoto = pendingPhotoUri != null || hasExistingPhoto
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) pendingPhotoUri = uri
+        if (uri != null) {
+            pendingPhotoUri = uri
+            removeExistingPhoto = false
+        }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
                 text = if (isEdit) "Edit Employee" else "Add New Employee",
@@ -109,7 +135,7 @@ fun EmployeeFormDialog(
                 if (!formError.isNullOrBlank()) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
                             text = formError,
@@ -120,8 +146,15 @@ fun EmployeeFormDialog(
                     }
                 }
 
-                if (!isEdit) {
+                // Photo Editor Row (available for BOTH Add & Edit)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
+                        modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -131,36 +164,69 @@ fun EmployeeFormDialog(
                                 contentDescription = "Selected employee photo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(58.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                            )
+                        } else {
+                            EmployeeAvatar(
+                                fullName = fullName.ifBlank { initialEmployee?.fullName ?: "SE" },
+                                photoPath = if (removeExistingPhoto) null else initialEmployee?.photoPath,
+                                size = 58.dp
                             )
                         }
-                        OutlinedButton(
-                            onClick = {
-                                photoPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            modifier = Modifier.testTag("form_pick_photo_button")
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AddAPhoto,
-                                contentDescription = "Pick photo",
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (pendingPhotoUri == null) "Add Photo (Optional)" else "Change Photo")
+                            OutlinedButton(
+                                onClick = {
+                                    photoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("form_pick_photo_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AddAPhoto,
+                                    contentDescription = "Pick photo",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (hasAnyPhoto) "Change Photo" else "Upload Photo")
+                            }
+                            if (hasAnyPhoto) {
+                                TextButton(
+                                    onClick = {
+                                        pendingPhotoUri = null
+                                        removeExistingPhoto = true
+                                    },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = sabColors.statusTerminated),
+                                    modifier = Modifier.testTag("form_remove_photo_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.HideImage,
+                                        contentDescription = "Remove photo",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Remove Photo")
+                                }
+                            }
                         }
                     }
                 }
 
                 OutlinedTextField(
                     value = employeeId,
-                    onValueChange = { if (!isEdit) employeeId = it },
-                    enabled = !isEdit,
+                    onValueChange = { employeeId = it },
                     label = { Text("Employee ID *") },
                     placeholder = { Text("e.g. 5201") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_employee_id_input")
@@ -171,6 +237,7 @@ fun EmployeeFormDialog(
                     onValueChange = { fullName = it },
                     label = { Text("Full Name *") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_full_name_input")
@@ -182,6 +249,7 @@ fun EmployeeFormDialog(
                     label = { Text("Designation *") },
                     placeholder = { Text("e.g. Operator") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_designation_input")
@@ -193,6 +261,7 @@ fun EmployeeFormDialog(
                     label = { Text("Department") },
                     placeholder = { Text("e.g. Electroplating") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_department_input")
@@ -204,6 +273,7 @@ fun EmployeeFormDialog(
                     label = { Text("Joining Date") },
                     placeholder = { Text("YYYY-MM-DD") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     trailingIcon = {
                         IconButton(onClick = { joiningDate = todayIsoDate() }) {
                             Icon(
@@ -222,6 +292,7 @@ fun EmployeeFormDialog(
                     onValueChange = { contactNumber = it },
                     label = { Text("Contact Number (Optional)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_contact_input")
@@ -233,10 +304,78 @@ fun EmployeeFormDialog(
                     label = { Text("Remarks") },
                     minLines = 2,
                     maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_remarks_input")
                 )
+
+                if (isEdit) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Employment Status",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EmploymentStatus.entries.forEach { option ->
+                                val selected = status == option
+                                val tint = when (option) {
+                                    EmploymentStatus.ACTIVE -> sabColors.statusActive
+                                    EmploymentStatus.RESIGNED -> sabColors.statusResigned
+                                    EmploymentStatus.TERMINATED -> sabColors.statusTerminated
+                                }
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        status = option
+                                        if (option != EmploymentStatus.ACTIVE && leavingDate.isBlank()) {
+                                            leavingDate = todayIsoDate()
+                                        }
+                                    },
+                                    label = { Text(option.label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = tint.copy(alpha = 0.2f),
+                                        selectedLabelColor = tint
+                                    ),
+                                    modifier = Modifier.testTag("form_status_chip_${option.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+
+                    if (status != EmploymentStatus.ACTIVE) {
+                        OutlinedTextField(
+                            value = leavingDate,
+                            onValueChange = { leavingDate = it },
+                            label = { Text("Leaving Date") },
+                            placeholder = { Text("YYYY-MM-DD") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            trailingIcon = {
+                                IconButton(onClick = { leavingDate = todayIsoDate() }) {
+                                    Icon(Icons.Outlined.Today, contentDescription = "Set today's leaving date")
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("form_leaving_date_input")
+                        )
+
+                        OutlinedTextField(
+                            value = departureRemarks,
+                            onValueChange = { departureRemarks = it },
+                            label = { Text("Departure Remarks") },
+                            minLines = 2,
+                            maxLines = 3,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("form_departure_remarks_input")
+                        )
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -273,10 +412,15 @@ fun EmployeeFormDialog(
                         joiningDate,
                         contactNumber,
                         remarks,
+                        status,
+                        leavingDate.takeIf { status != EmploymentStatus.ACTIVE },
+                        departureRemarks.takeIf { status != EmploymentStatus.ACTIVE },
                         needsVerification,
-                        pendingPhotoUri
+                        pendingPhotoUri,
+                        removeExistingPhoto
                     )
                 },
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.testTag("form_save_button")
             ) {
                 Text(if (isEdit) "Save Changes" else "Add Employee")
@@ -312,6 +456,7 @@ fun DepartureStatusDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
                 text = "Mark as ${targetStatus.label}",
@@ -332,6 +477,7 @@ fun DepartureStatusDialog(
                     onValueChange = { leavingDate = it },
                     label = { Text("Leaving Date") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     trailingIcon = {
                         IconButton(onClick = { leavingDate = todayIsoDate() }) {
                             Icon(Icons.Outlined.Today, contentDescription = "Today")
@@ -349,6 +495,7 @@ fun DepartureStatusDialog(
                     placeholder = { Text("Reason or handover notes") },
                     minLines = 2,
                     maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("departure_remarks_input")
@@ -358,6 +505,7 @@ fun DepartureStatusDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(leavingDate, departureRemarks) },
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = statusColor,
                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -386,6 +534,7 @@ fun ImportPreviewDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
                 text = "Import ${preview.formatLabel}",
@@ -409,7 +558,7 @@ fun ImportPreviewDialog(
                 if (preview.duplicateCount > 0) {
                     Surface(
                         color = sabColors.statusResignedContainer,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, sabColors.statusResigned.copy(alpha = 0.5f))
                     ) {
                         Text(
@@ -432,6 +581,7 @@ fun ImportPreviewDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onReplaceAll,
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
                     modifier = Modifier.testTag("import_replace_button")
                 ) {
@@ -439,6 +589,7 @@ fun ImportPreviewDialog(
                 }
                 Button(
                     onClick = onMergeSkipDuplicates,
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = sabColors.accent),
                     modifier = Modifier.testTag("import_merge_button")
                 ) {
@@ -464,6 +615,7 @@ fun PasteRosterDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
                 text = "Paste CSV or JSON Roster",
@@ -484,6 +636,7 @@ fun PasteRosterDialog(
                     placeholder = { Text("5201,John Doe,Operator,Electroplating") },
                     minLines = 5,
                     maxLines = 8,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("paste_roster_input")
@@ -494,6 +647,7 @@ fun PasteRosterDialog(
             Button(
                 onClick = { onImportText(rawText) },
                 enabled = rawText.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.testTag("paste_roster_confirm_button")
             ) {
                 Text("Preview Import")

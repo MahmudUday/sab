@@ -10,10 +10,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
@@ -44,6 +48,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -147,10 +153,19 @@ fun SabAppRoot(
                 is UiFeedbackEvent.AddFormError -> {
                     formError = event.message
                 }
-                UiFeedbackEvent.EmployeeSaved -> {
+                is UiFeedbackEvent.EmployeeSaved -> {
                     formError = null
                     showEmployeeForm = false
                     editingEmployee = null
+                    // If an employee ID was renamed while viewing their profile, switch route seamlessly
+                    if (event.renamedFromId != null &&
+                        navController.currentBackStackEntry?.destination?.route == ROUTE_PROFILE
+                    ) {
+                        navController.popBackStack()
+                        navController.navigate("profile/${Uri.encode(event.savedId)}") {
+                            launchSingleTop = true
+                        }
+                    }
                 }
             }
         }
@@ -172,6 +187,18 @@ fun SabAppRoot(
         }
     }
 
+    fun openEditDialog(employee: EmployeeEntity) {
+        editingEmployee = employee
+        formError = null
+        showEmployeeForm = true
+    }
+
+    fun openAddDialog() {
+        editingEmployee = null
+        formError = null
+        showEmployeeForm = true
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -185,31 +212,54 @@ fun SabAppRoot(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (isTopLevelRoute && !useNavRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        tonalElevation = 0.dp
+                    val dockBrush = remember(sabColors.glassElevatedTop, sabColors.glassElevatedBottom) {
+                        Brush.verticalGradient(
+                            colors = listOf(sabColors.glassElevatedTop, sabColors.glassElevatedBottom)
+                        )
+                    }
+                    val hairlineBrush = remember(sabColors.glassSheen) {
+                        Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, sabColors.glassSheen, Color.Transparent)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(dockBrush)
                     ) {
-                        topLevelDestinations.forEach { dest ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
-                                },
-                                label = { Text(dest.label) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = sabColors.accentSoft,
-                                    selectedTextColor = sabColors.accentSoft,
-                                    indicatorColor = sabColors.accentContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.testTag("nav_tab_${dest.route}")
-                            )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(hairlineBrush)
+                        )
+                        NavigationBar(
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            topLevelDestinations.forEach { dest ->
+                                val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTopLevel(dest.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.label
+                                        )
+                                    },
+                                    label = { Text(dest.label) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = sabColors.accentSoft,
+                                        selectedTextColor = sabColors.accentSoft,
+                                        indicatorColor = sabColors.accentContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag("nav_tab_${dest.route}")
+                                )
+                            }
                         }
                     }
                 }
@@ -254,10 +304,10 @@ fun SabAppRoot(
                     NavHost(
                         navController = navController,
                         startDestination = ROUTE_DASHBOARD,
-                        enterTransition = { fadeIn(animationSpec = tween(180)) },
-                        exitTransition = { fadeOut(animationSpec = tween(150)) },
-                        popEnterTransition = { fadeIn(animationSpec = tween(180)) },
-                        popExitTransition = { fadeOut(animationSpec = tween(150)) }
+                        enterTransition = { fadeIn(animationSpec = tween(150)) },
+                        exitTransition = { fadeOut(animationSpec = tween(120)) },
+                        popEnterTransition = { fadeIn(animationSpec = tween(150)) },
+                        popExitTransition = { fadeOut(animationSpec = tween(120)) }
                     ) {
                         composable(ROUTE_DASHBOARD) {
                             DashboardScreen(
@@ -276,17 +326,11 @@ fun SabAppRoot(
                                 onEmployeeClick = { empId ->
                                     navController.navigate("profile/${Uri.encode(empId)}")
                                 },
+                                onQuickEditEmployee = ::openEditDialog,
                                 onBackupNowClick = {
                                     zipExportLauncher.launch("sab_electroplaters_backup_$dateStamp.zip")
                                 },
-                                onAddEmployeeClick = {
-                                    editingEmployee = null
-                                    formError = null
-                                    showEmployeeForm = true
-                                },
-                                onOpenSettingsClick = {
-                                    navigateTopLevel(ROUTE_SETTINGS)
-                                }
+                                onAddEmployeeClick = ::openAddDialog
                             )
                         }
 
@@ -301,11 +345,8 @@ fun SabAppRoot(
                                 onEmployeeClick = { empId ->
                                     navController.navigate("profile/${Uri.encode(empId)}")
                                 },
-                                onAddEmployeeClick = {
-                                    editingEmployee = null
-                                    formError = null
-                                    showEmployeeForm = true
-                                }
+                                onQuickEditEmployee = ::openEditDialog,
+                                onAddEmployeeClick = ::openAddDialog
                             )
                         }
 
@@ -316,6 +357,7 @@ fun SabAppRoot(
                                 onEmployeeClick = { empId ->
                                     navController.navigate("profile/${Uri.encode(empId)}")
                                 },
+                                onQuickEditEmployee = ::openEditDialog,
                                 onRestoreEmployee = { employee ->
                                     viewModel.changeEmployeeStatus(
                                         employee = employee,
@@ -334,11 +376,7 @@ fun SabAppRoot(
                                 onThemeModeChange = viewModel::setThemeMode,
                                 onLockManagementMode = { viewModel.setManagementMode(false) },
                                 onBackupReminderDaysChange = viewModel::setBackupReminderDays,
-                                onAddEmployeeClick = {
-                                    editingEmployee = null
-                                    formError = null
-                                    showEmployeeForm = true
-                                },
+                                onAddEmployeeClick = ::openAddDialog,
                                 onExportZipClick = {
                                     zipExportLauncher.launch("sab_electroplaters_backup_$dateStamp.zip")
                                 },
@@ -370,14 +408,14 @@ fun SabAppRoot(
                             enterTransition = {
                                 slideIntoContainer(
                                     towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                                    animationSpec = tween(220)
-                                ) + fadeIn(animationSpec = tween(180))
+                                    animationSpec = tween(190)
+                                ) + fadeIn(animationSpec = tween(150))
                             },
                             popExitTransition = {
                                 slideOutOfContainer(
                                     towards = AnimatedContentTransitionScope.SlideDirection.End,
-                                    animationSpec = tween(200)
-                                ) + fadeOut(animationSpec = tween(160))
+                                    animationSpec = tween(170)
+                                ) + fadeOut(animationSpec = tween(140))
                             }
                         ) { backStackEntry ->
                             val rawId = backStackEntry.arguments?.getString("employeeId").orEmpty()
@@ -390,11 +428,7 @@ fun SabAppRoot(
                                 statusHistory = statusHistory,
                                 isManagementMode = uiState.isManagementMode,
                                 onBack = { navController.popBackStack() },
-                                onEditClick = { target ->
-                                    editingEmployee = target
-                                    formError = null
-                                    showEmployeeForm = true
-                                },
+                                onEditClick = ::openEditDialog,
                                 onPhotoSelected = viewModel::updateEmployeePhoto,
                                 onRemovePhoto = viewModel::removeEmployeePhoto,
                                 onStatusChange = viewModel::changeEmployeeStatus,
@@ -416,7 +450,7 @@ fun SabAppRoot(
                 editingEmployee = null
                 formError = null
             },
-            onSave = { id, name, desig, dept, joinDate, contact, remarks, verify, photoUri ->
+            onSave = { id, name, desig, dept, joinDate, contact, remarks, status, leavingDate, departureRemarks, verify, photoUri, removePhoto ->
                 val target = editingEmployee
                 if (target == null) {
                     viewModel.addEmployee(
@@ -433,13 +467,19 @@ fun SabAppRoot(
                 } else {
                     viewModel.updateEmployee(
                         existing = target,
+                        employeeId = id,
                         fullName = name,
                         designation = desig,
                         department = dept,
                         joiningDate = joinDate,
                         contactNumber = contact,
                         remarks = remarks,
-                        needsVerification = verify
+                        status = status,
+                        leavingDate = leavingDate,
+                        departureRemarks = departureRemarks,
+                        needsVerification = verify,
+                        pendingPhotoUri = photoUri,
+                        removeExistingPhoto = removePhoto
                     )
                 }
             }

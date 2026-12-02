@@ -76,6 +76,28 @@ interface EmployeeDao {
         insertStatusHistory(initialHistory)
     }
 
+    @Query("UPDATE employees SET employeeId = :newId WHERE employeeId = :oldId")
+    suspend fun renameEmployeePrimaryKey(oldId: String, newId: String)
+
+    @Query("UPDATE status_history SET employeeId = :newId WHERE UPPER(employeeId) = UPPER(:oldId)")
+    suspend fun renameStatusHistoryEmployeeId(oldId: String, newId: String)
+
+    @Transaction
+    suspend fun saveEditedEmployeeAtomic(
+        originalEmployeeId: String,
+        updatedEmployee: EmployeeEntity,
+        statusHistoryEntry: StatusHistoryEntity?
+    ) {
+        if (originalEmployeeId != updatedEmployee.employeeId) {
+            renameEmployeePrimaryKey(originalEmployeeId, updatedEmployee.employeeId)
+            renameStatusHistoryEmployeeId(originalEmployeeId, updatedEmployee.employeeId)
+        }
+        updateEmployee(updatedEmployee)
+        if (statusHistoryEntry != null) {
+            insertStatusHistory(statusHistoryEntry)
+        }
+    }
+
     @Transaction
     suspend fun updateEmployeeStatusWithHistory(
         updatedEmployee: EmployeeEntity,

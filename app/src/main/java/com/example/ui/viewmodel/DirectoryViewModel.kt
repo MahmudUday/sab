@@ -18,6 +18,7 @@ import com.example.data.repository.EmployeeRepository
 import com.example.data.repository.EmployeeValidator
 import com.example.data.repository.ImportExecutionResult
 import com.example.data.repository.UpdateEmployeeResult
+import androidx.compose.runtime.Immutable
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -36,12 +37,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
+@Immutable
 data class DesignationStat(
     val designation: String,
     val count: Int,
     val activeCount: Int
 )
 
+@Immutable
 data class DirectoryUiState(
     val allEmployees: List<EmployeeEntity> = emptyList(),
     val filteredEmployees: List<EmployeeEntity> = emptyList(),
@@ -68,7 +71,7 @@ data class DirectoryUiState(
 sealed class UiFeedbackEvent {
     data class ShowSnackbar(val message: String) : UiFeedbackEvent()
     data class AddFormError(val message: String) : UiFeedbackEvent()
-    data object EmployeeSaved : UiFeedbackEvent()
+    data class EmployeeSaved(val savedId: String, val renamedFromId: String? = null) : UiFeedbackEvent()
 }
 
 enum class ImportSourceFormat { JSON, CSV, ZIP }
@@ -338,7 +341,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
             when (val result = repository.addEmployee(entity, pendingPhotoUri)) {
                 is AddEmployeeResult.Success -> {
-                    _events.emit(UiFeedbackEvent.EmployeeSaved)
+                    _events.emit(UiFeedbackEvent.EmployeeSaved(savedId = entity.employeeId))
                     _events.emit(UiFeedbackEvent.ShowSnackbar("Added ID ${entity.employeeId} (${entity.fullName})"))
                 }
                 is AddEmployeeResult.DuplicateId -> {
@@ -353,30 +356,52 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateEmployee(
         existing: EmployeeEntity,
+        employeeId: String,
         fullName: String,
         designation: String,
         department: String,
         joiningDate: String,
         contactNumber: String,
         remarks: String,
-        needsVerification: Boolean
+        status: EmploymentStatus,
+        leavingDate: String?,
+        departureRemarks: String?,
+        needsVerification: Boolean,
+        pendingPhotoUri: Uri?,
+        removeExistingPhoto: Boolean
     ) {
         viewModelScope.launch {
             val result = repository.updateEmployee(
-                existing.copy(
+                original = existing,
+                updated = existing.copy(
+                    employeeId = employeeId.trim(),
                     fullName = fullName.trim(),
                     designation = designation.trim(),
                     department = department.trim(),
                     joiningDate = joiningDate.trim(),
                     contactNumber = contactNumber.trim(),
                     remarks = remarks.trim(),
+                    status = status,
+                    leavingDate = leavingDate?.trim(),
+                    departureRemarks = departureRemarks?.trim(),
                     needsVerification = needsVerification
-                )
+                ),
+                pendingPhotoUri = pendingPhotoUri,
+                removeExistingPhoto = removeExistingPhoto
             )
             when (result) {
-                UpdateEmployeeResult.Success -> {
-                    _events.emit(UiFeedbackEvent.EmployeeSaved)
-                    _events.emit(UiFeedbackEvent.ShowSnackbar("Updated ${fullName.trim()}"))
+                is UpdateEmployeeResult.Success -> {
+                    val renamedFrom = existing.employeeId.takeIf { it != result.savedEmployeeId }
+                    _events.emit(
+                        UiFeedbackEvent.EmployeeSaved(
+                            savedId = result.savedEmployeeId,
+                            renamedFromId = renamedFrom
+                        )
+                    )
+                    _events.emit(UiFeedbackEvent.ShowSnackbar("Updated ${fullName.trim()} (ID ${result.savedEmployeeId})"))
+                }
+                is UpdateEmployeeResult.DuplicateId -> {
+                    _events.emit(UiFeedbackEvent.AddFormError("Duplicate ID: '${result.existingId}' already exists."))
                 }
                 is UpdateEmployeeResult.ValidationError -> {
                     _events.emit(UiFeedbackEvent.AddFormError(result.message))
@@ -411,13 +436,16 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         viewModelScope.launch {
             when (val result = repository.updateStatus(employee, newStatus, leavingDate, departureRemarks)) {
-                UpdateEmployeeResult.Success -> {
+                is UpdateEmployeeResult.Success -> {
                     val msg = when (newStatus) {
                         EmploymentStatus.ACTIVE -> "${employee.fullName} restored to Active"
                         EmploymentStatus.RESIGNED -> "${employee.fullName} moved to Former Employees (Resigned)"
                         EmploymentStatus.TERMINATED -> "${employee.fullName} moved to Former Employees (Terminated)"
                     }
                     _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
+                }
+                is UpdateEmployeeResult.DuplicateId -> {
+                    _events.emit(UiFeedbackEvent.ShowSnackbar("Duplicate ID '${result.existingId}'"))
                 }
                 is UpdateEmployeeResult.ValidationError -> {
                     _events.emit(UiFeedbackEvent.ShowSnackbar(result.message))

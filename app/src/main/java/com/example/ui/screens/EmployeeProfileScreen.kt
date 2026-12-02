@@ -7,14 +7,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AddAPhoto
@@ -59,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -69,7 +70,10 @@ import com.example.data.model.StatusHistoryEntity
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.DepartureStatusDialog
 import com.example.ui.components.EmployeeAvatar
+import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.theme.SabTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -105,390 +109,433 @@ fun EmployeeProfileScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        horizontalAlignment = Alignment.CenterHorizontally
+    LiquidGlassBackdrop(
+        modifier = modifier.fillMaxSize()
     ) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = "Employee Profile",
-                    style = MaterialTheme.typography.titleLarge
-                )
-            },
-            navigationIcon = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("profile_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back"
-                    )
-                }
-            },
-            actions = {
-                if (isManagementMode && employee != null) {
-                    IconButton(
-                        onClick = { onEditClick(employee) },
-                        modifier = Modifier.testTag("profile_top_edit_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Edit employee",
-                            tint = sabColors.accentSoft
-                        )
-                    }
-                    IconButton(
-                        onClick = { showDeleteConfirm = true },
-                        modifier = Modifier.testTag("profile_top_delete_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "Delete employee",
-                            tint = sabColors.statusTerminated
-                        )
-                    }
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
-                titleContentColor = MaterialTheme.colorScheme.onBackground
-            )
-        )
-
-        if (employee == null) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Employee record not found.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            return
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 720.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            item(key = "hero") {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = MaterialTheme.shapes.large,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        EmployeeAvatar(
-                            fullName = employee.fullName,
-                            photoPath = employee.photoPath,
-                            size = 88.dp,
-                            needsVerification = employee.needsVerification
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 720.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .liquidGlassSurface(
+                        cornerRadius = 20.dp,
+                        elevated = true,
+                        accentBorder = if (isManagementMode) sabColors.accent else null
+                    )
+            ) {
+                TopAppBar(
+                    title = {
                         Text(
-                            text = "ID ${employee.employeeId}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = sabColors.accentSoft
+                            text = "Employee Profile",
+                            style = MaterialTheme.typography.titleLarge
                         )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Text(
-                            text = employee.fullName,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Text(
-                            text = employee.designation,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        StatusBadge(status = employee.status)
-
-                        if (isManagementMode) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        photoPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("profile_change_photo_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AddAPhoto,
-                                        contentDescription = "Change photo",
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (employee.photoPath == null) "Upload Photo" else "Change Photo")
-                                }
-                                if (employee.photoPath != null) {
-                                    OutlinedButton(
-                                        onClick = { onRemovePhoto(employee) },
-                                        modifier = Modifier.testTag("profile_remove_photo_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.HideImage,
-                                            contentDescription = "Remove photo",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (employee.needsVerification) {
-                item(key = "verification") {
-                    Surface(
-                        color = sabColors.verificationAmberContainer,
-                        shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, sabColors.verificationAmber.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("profile_back_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.WarningAmber,
-                                contentDescription = "Needs verification",
-                                tint = sabColors.verificationAmber
-                            )
-                            Text(
-                                text = "Flagged for manual verification. Confirm original ID and spelling in Management Mode.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = sabColors.verificationAmber
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back"
                             )
                         }
-                    }
-                }
-            }
-
-            item(key = "details") {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = MaterialTheme.shapes.large,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Employment Information",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                        ProfileDetailRow(
-                            icon = Icons.Outlined.Badge,
-                            label = "Employee ID",
-                            value = employee.employeeId
-                        )
-                        ProfileDetailRow(
-                            icon = Icons.Outlined.WorkOutline,
-                            label = "Designation",
-                            value = employee.designation.ifBlank { "Not specified" }
-                        )
-                        ProfileDetailRow(
-                            icon = Icons.Outlined.Storefront,
-                            label = "Department",
-                            value = employee.department.ifBlank { "Not specified" }
-                        )
-                        ProfileDetailRow(
-                            icon = Icons.Outlined.Event,
-                            label = "Joining Date",
-                            value = employee.joiningDate.ifBlank { "Not recorded" }
-                        )
-                        ProfileDetailRow(
-                            icon = Icons.Outlined.Call,
-                            label = "Contact Number",
-                            value = employee.contactNumber.ifBlank { "Not provided" },
-                            trailing = if (employee.contactNumber.isNotBlank()) {
-                                {
-                                    OutlinedButton(
-                                        onClick = {
-                                            val dialIntent = Intent(
-                                                Intent.ACTION_DIAL,
-                                                Uri.parse("tel:${employee.contactNumber}")
-                                            )
-                                            runCatching { context.startActivity(dialIntent) }
-                                        },
-                                        modifier = Modifier.testTag("profile_call_button")
-                                    ) {
-                                        Text("Call")
-                                    }
-                                }
-                            } else null
-                        )
-                        ProfileDetailRow(
-                            icon = Icons.Outlined.Notes,
-                            label = "Remarks",
-                            value = employee.remarks.ifBlank { "No remarks" }
-                        )
-                    }
-                }
-            }
-
-            if (employee.status != EmploymentStatus.ACTIVE) {
-                val statusTint = if (employee.status == EmploymentStatus.RESIGNED) {
-                    sabColors.statusResigned
-                } else {
-                    sabColors.statusTerminated
-                }
-                item(key = "departure") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, statusTint.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "Departure Record (${employee.status.label})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = statusTint
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            ProfileDetailRow(
-                                icon = Icons.Outlined.Event,
-                                label = "Leaving Date",
-                                value = employee.leavingDate ?: "Not recorded"
-                            )
-                            ProfileDetailRow(
-                                icon = Icons.Outlined.Notes,
-                                label = "Departure Remarks",
-                                value = employee.departureRemarks ?: "No departure remarks"
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (statusHistory.isNotEmpty()) {
-                item(key = "status_history") {
-                    StatusHistoryCard(
-                        history = statusHistory,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            item(key = "management") {
-                AnimatedVisibility(visible = isManagementMode) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, sabColors.accent.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "Management Controls",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = sabColors.accentSoft
-                            )
-
-                            Button(
+                    },
+                    actions = {
+                        if (isManagementMode && employee != null) {
+                            IconButton(
                                 onClick = { onEditClick(employee) },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("profile_edit_info_button")
+                                    .size(48.dp)
+                                    .testTag("profile_top_edit_button")
                             ) {
-                                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Edit Info, Designation & Remarks")
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = "Edit employee",
+                                    tint = sabColors.accentSoft
+                                )
+                            }
+                            IconButton(
+                                onClick = { showDeleteConfirm = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("profile_top_delete_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Delete employee",
+                                    tint = sabColors.statusTerminated
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    )
+                )
+            }
+
+            if (employee == null) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Employee record not found.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                return@LiquidGlassBackdrop
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item(key = "hero") {
+                    LiquidGlassCard(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        elevated = true,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            EmployeeAvatar(
+                                fullName = employee.fullName,
+                                photoPath = employee.photoPath,
+                                size = 96.dp,
+                                needsVerification = employee.needsVerification
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Surface(
+                                color = sabColors.accentContainer.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "ID ${employee.employeeId}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = sabColors.accentSoft,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
                             }
 
-                            if (employee.status == EmploymentStatus.ACTIVE) {
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Text(
+                                text = employee.fullName,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            Text(
+                                text = employee.designation,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            StatusBadge(status = employee.status)
+
+                            if (isManagementMode) {
+                                Spacer(modifier = Modifier.height(14.dp))
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedButton(
-                                        onClick = { pendingDepartureStatus = EmploymentStatus.RESIGNED },
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusResigned),
+                                        onClick = {
+                                            photoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("profile_mark_resigned_button")
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("profile_change_photo_button")
                                     ) {
-                                        Icon(Icons.Outlined.ExitToApp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            imageVector = Icons.Outlined.AddAPhoto,
+                                            contentDescription = "Change photo",
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Resigned")
+                                        Text(if (employee.photoPath == null) "Upload Photo" else "Change Photo")
                                     }
-                                    OutlinedButton(
-                                        onClick = { pendingDepartureStatus = EmploymentStatus.TERMINATED },
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("profile_mark_terminated_button")
-                                    ) {
-                                        Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Terminated")
+                                    if (employee.photoPath != null) {
+                                        OutlinedButton(
+                                            onClick = { onRemovePhoto(employee) },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("profile_remove_photo_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.HideImage,
+                                                contentDescription = "Remove photo",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { showRestoreConfirm = true },
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusActive),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("profile_restore_active_button")
-                                ) {
-                                    Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Restore to Active Status")
                                 }
                             }
+                        }
+                    }
+                }
 
-                            OutlinedButton(
-                                onClick = { showDeleteConfirm = true },
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("profile_delete_button")
+                if (employee.needsVerification) {
+                    item(key = "verification") {
+                        LiquidGlassCard(
+                            shape = MaterialTheme.shapes.medium,
+                            accentBorderColor = sabColors.verificationAmber,
+                            containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.85f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Delete Record Permanently")
+                                Icon(
+                                    imageVector = Icons.Outlined.WarningAmber,
+                                    contentDescription = "Needs verification",
+                                    tint = sabColors.verificationAmber
+                                )
+                                Text(
+                                    text = "Flagged for manual verification. Confirm original ID and spelling in Management Mode.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = sabColors.verificationAmber
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "details") {
+                    LiquidGlassCard(
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Employment Information",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                            ProfileDetailRow(
+                                icon = Icons.Outlined.Badge,
+                                label = "Employee ID",
+                                value = employee.employeeId
+                            )
+                            ProfileDetailRow(
+                                icon = Icons.Outlined.WorkOutline,
+                                label = "Designation",
+                                value = employee.designation.ifBlank { "Not specified" }
+                            )
+                            ProfileDetailRow(
+                                icon = Icons.Outlined.Storefront,
+                                label = "Department",
+                                value = employee.department.ifBlank { "Not specified" }
+                            )
+                            ProfileDetailRow(
+                                icon = Icons.Outlined.Event,
+                                label = "Joining Date",
+                                value = employee.joiningDate.ifBlank { "Not recorded" }
+                            )
+                            ProfileDetailRow(
+                                icon = Icons.Outlined.Call,
+                                label = "Contact Number",
+                                value = employee.contactNumber.ifBlank { "Not provided" },
+                                trailing = if (employee.contactNumber.isNotBlank()) {
+                                    {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val dialIntent = Intent(
+                                                    Intent.ACTION_DIAL,
+                                                    Uri.parse("tel:${employee.contactNumber}")
+                                                )
+                                                runCatching { context.startActivity(dialIntent) }
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("profile_call_button")
+                                        ) {
+                                            Text("Call")
+                                        }
+                                    }
+                                } else null
+                            )
+                            ProfileDetailRow(
+                                icon = Icons.Outlined.Notes,
+                                label = "Remarks",
+                                value = employee.remarks.ifBlank { "No remarks" }
+                            )
+                        }
+                    }
+                }
+
+                if (employee.status != EmploymentStatus.ACTIVE) {
+                    val statusTint = if (employee.status == EmploymentStatus.RESIGNED) {
+                        sabColors.statusResigned
+                    } else {
+                        sabColors.statusTerminated
+                    }
+                    item(key = "departure") {
+                        LiquidGlassCard(
+                            shape = MaterialTheme.shapes.large,
+                            accentBorderColor = statusTint,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Departure Record (${employee.status.label})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = statusTint
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                ProfileDetailRow(
+                                    icon = Icons.Outlined.Event,
+                                    label = "Leaving Date",
+                                    value = employee.leavingDate ?: "Not recorded"
+                                )
+                                ProfileDetailRow(
+                                    icon = Icons.Outlined.Notes,
+                                    label = "Departure Remarks",
+                                    value = employee.departureRemarks ?: "No departure remarks"
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (statusHistory.isNotEmpty()) {
+                    item(key = "status_history") {
+                        StatusHistoryCard(
+                            history = statusHistory,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                item(key = "management") {
+                    AnimatedVisibility(visible = isManagementMode) {
+                        LiquidGlassCard(
+                            shape = MaterialTheme.shapes.large,
+                            elevated = true,
+                            accentBorderColor = sabColors.accent,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Management Controls",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = sabColors.accentSoft
+                                )
+
+                                Button(
+                                    onClick = { onEditClick(employee) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("profile_edit_info_button")
+                                ) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Edit All Info, Photo & Remarks")
+                                }
+
+                                if (employee.status == EmploymentStatus.ACTIVE) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { pendingDepartureStatus = EmploymentStatus.RESIGNED },
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusResigned),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("profile_mark_resigned_button")
+                                        ) {
+                                            Icon(Icons.Outlined.ExitToApp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Resigned")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { pendingDepartureStatus = EmploymentStatus.TERMINATED },
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("profile_mark_terminated_button")
+                                        ) {
+                                            Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Terminated")
+                                        }
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { showRestoreConfirm = true },
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusActive),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("profile_restore_active_button")
+                                    ) {
+                                        Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Restore to Active Status")
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = { showDeleteConfirm = true },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("profile_delete_button")
+                                ) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Delete Record Permanently")
+                                }
                             }
                         }
                     }
@@ -587,10 +634,8 @@ private fun StatusHistoryCard(
         SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
+    LiquidGlassCard(
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.testTag("profile_status_history_card")
     ) {
         Column(
@@ -670,4 +715,3 @@ private fun StatusHistoryCard(
         }
     }
 }
-

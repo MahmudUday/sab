@@ -103,4 +103,21 @@ class EmployeeValidatorTest {
         assertTrue(result.validEmployees.isEmpty())
         assertTrue(result.errors.isNotEmpty())
     }
+
+    @Test
+    fun invalidLeavingDateIsRejectedInBatchAndSingleValidation() {
+        assertNotNull(EmployeeValidator.validateOptionalDate("2026-13-01", "Leaving Date"))
+        assertNull(EmployeeValidator.validateOptionalDate("2026-11-30", "Leaving Date"))
+
+        val invalidRow = EmployeeEntity(
+            employeeId = "5001",
+            fullName = "Test Worker",
+            designation = "Operator",
+            status = EmploymentStatus.RESIGNED,
+            leavingDate = "invalid-date"
+        )
+        val result = EmployeeValidator.validateImportBatch(listOf(invalidRow))
+        assertTrue(result.validEmployees.isEmpty())
+        assertEquals(1, result.invalidRowCount)
+    }
 }

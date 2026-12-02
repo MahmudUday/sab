@@ -1,6 +1,7 @@
 package com.example
 
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -24,6 +25,7 @@ import com.example.ui.viewmodel.DirectoryViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableSafeHighRefreshRate()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -52,7 +54,7 @@ class MainActivity : ComponentActivity() {
             SabElectroplatersTheme(themeMode = uiState.themeMode) {
                 Crossfade(
                     targetState = showSplash,
-                    animationSpec = tween(durationMillis = 220),
+                    animationSpec = tween(durationMillis = 200),
                     label = "splash_to_app"
                 ) { isSplash ->
                     if (isSplash) {
@@ -60,6 +62,38 @@ class MainActivity : ComponentActivity() {
                     } else {
                         SabAppRoot(viewModel = directoryViewModel)
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Requests the highest native refresh rate supported by the device's current
+     * physical display resolution (e.g. 90Hz, 120Hz, 144Hz), without ever forcing
+     * an unsupported display mode or changing screen resolution.
+     */
+    private fun enableSafeHighRefreshRate() {
+        runCatching {
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+
+            val currentMode = activeDisplay.mode ?: return
+            val bestMatchingMode = activeDisplay.supportedModes
+                .asSequence()
+                .filter {
+                    it.physicalWidth == currentMode.physicalWidth &&
+                        it.physicalHeight == currentMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+                ?: return
+
+            if (bestMatchingMode.modeId != currentMode.modeId) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = bestMatchingMode.modeId
                 }
             }
         }

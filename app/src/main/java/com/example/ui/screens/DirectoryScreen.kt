@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +19,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.FilterListOff
 import androidx.compose.material.icons.outlined.Search
@@ -36,19 +37,29 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
+import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryUiState
+import kotlinx.coroutines.launch
 
 @Composable
 fun DirectoryScreen(
@@ -59,19 +70,23 @@ fun DirectoryScreen(
     onDesignationFilterChange: (String?) -> Unit,
     onClearFilters: () -> Unit,
     onEmployeeClick: (String) -> Unit,
+    onQuickEditEmployee: (EmployeeEntity) -> Unit,
     onAddEmployeeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sabColors = SabTheme.colors
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showScrollToTop by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 4 }
+    }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.TopCenter
+    LiquidGlassBackdrop(
+        modifier = modifier.fillMaxSize()
     ) {
         Column(
             modifier = Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
@@ -81,44 +96,50 @@ fun DirectoryScreen(
                 onTitleTap = onTitleTap
             )
 
-            // Instant Offline Search Field
-            OutlinedTextField(
-                value = uiState.searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = { Text("Search ID, name, or designation...") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "Search",
-                        tint = sabColors.accentSoft
-                    )
-                },
-                trailingIcon = {
-                    if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onSearchQueryChange("") },
-                            modifier = Modifier.testTag("clear_search_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Clear,
-                                contentDescription = "Clear search"
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = sabColors.accent,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
+            // Instant Offline Search Field inside a Liquid Glass container
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .testTag("directory_search_input")
-            )
+                    .liquidGlassSurface(cornerRadius = 18.dp, elevated = true)
+            ) {
+                OutlinedTextField(
+                    value = uiState.searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = { Text("Search ID, name, designation, or dept...") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search",
+                            tint = sabColors.accentSoft
+                        )
+                    },
+                    trailingIcon = {
+                        if (uiState.searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier.testTag("clear_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Clear,
+                                    contentDescription = "Clear search"
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = sabColors.accent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("directory_search_input")
+                )
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -163,7 +184,7 @@ fun DirectoryScreen(
 
             // Designation Filter Chips
             if (uiState.availableDesignations.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -173,6 +194,7 @@ fun DirectoryScreen(
                             selected = uiState.selectedDesignationFilter == null,
                             onClick = { onDesignationFilterChange(null) },
                             label = { Text("All Roles") },
+                            shape = RoundedCornerShape(50),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = sabColors.accentContainer,
                                 selectedLabelColor = sabColors.accentSoft
@@ -191,6 +213,7 @@ fun DirectoryScreen(
                                 onDesignationFilterChange(if (isSelected) null else designation)
                             },
                             label = { Text(designation) },
+                            shape = RoundedCornerShape(50),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = sabColors.accentContainer,
                                 selectedLabelColor = sabColors.accentSoft
@@ -243,12 +266,13 @@ fun DirectoryScreen(
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
                     top = 8.dp,
-                    bottom = if (uiState.isManagementMode) 92.dp else 20.dp
+                    bottom = if (uiState.isManagementMode || showScrollToTop) 92.dp else 20.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -258,7 +282,11 @@ fun DirectoryScreen(
                             icon = Icons.Outlined.SearchOff,
                             title = if (uiState.totalCount == 0) "No Employees Yet" else "No Matching Employees",
                             description = if (uiState.totalCount == 0) {
-                                "Import your roster from Settings or unlock Management Mode to add employees."
+                                if (uiState.isManagementMode) {
+                                    "Import your roster from Settings or add a new employee."
+                                } else {
+                                    "No employee records are stored locally on this device yet."
+                                }
                             } else {
                                 "Try adjusting your search query, status filter, or designation filter."
                             },
@@ -274,29 +302,56 @@ fun DirectoryScreen(
                     ) { employee ->
                         EmployeeRowCard(
                             employee = employee,
-                            onClick = { onEmployeeClick(employee.employeeId) }
+                            onClick = { onEmployeeClick(employee.employeeId) },
+                            onQuickEditClick = if (uiState.isManagementMode) {
+                                { onQuickEditEmployee(employee) }
+                            } else null
                         )
                     }
                 }
             }
         }
 
-        AnimatedVisibility(
-            visible = uiState.isManagementMode,
-            enter = fadeIn() + scaleIn(initialScale = 0.9f),
-            exit = fadeOut() + scaleOut(targetScale = 0.9f),
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(16.dp)
+                .padding(16.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            ExtendedFloatingActionButton(
-                onClick = onAddEmployeeClick,
-                containerColor = sabColors.accent,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                icon = { Icon(Icons.Outlined.Add, contentDescription = "Add Employee") },
-                text = { Text("Add Employee") },
-                modifier = Modifier.testTag("fab_add_employee")
-            )
+            AnimatedVisibility(
+                visible = showScrollToTop,
+                enter = fadeIn() + scaleIn(initialScale = 0.88f),
+                exit = fadeOut() + scaleOut(targetScale = 0.88f)
+            ) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        scope.launch { listState.animateScrollToItem(0) }
+                    },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = sabColors.accentSoft,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("directory_scroll_top_button")
+                ) {
+                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Scroll to top")
+                }
+            }
+
+            AnimatedVisibility(
+                visible = uiState.isManagementMode,
+                enter = fadeIn() + scaleIn(initialScale = 0.9f),
+                exit = fadeOut() + scaleOut(targetScale = 0.9f)
+            ) {
+                ExtendedFloatingActionButton(
+                    onClick = onAddEmployeeClick,
+                    containerColor = sabColors.accent,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(18.dp),
+                    icon = { Icon(Icons.Outlined.Add, contentDescription = "Add Employee") },
+                    text = { Text("Add Employee") },
+                    modifier = Modifier.testTag("fab_add_employee")
+                )
+            }
         }
     }
 }
@@ -313,6 +368,7 @@ private fun StatusFilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
+        shape = RoundedCornerShape(50),
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = sabColors.accentContainer,
             selectedLabelColor = sabColors.accentSoft

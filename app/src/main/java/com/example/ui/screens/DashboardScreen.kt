@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,13 +26,17 @@ import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ExitToApp
+import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,10 +50,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
+import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DesignationStat
 import com.example.ui.viewmodel.DirectoryUiState
@@ -61,21 +68,19 @@ fun DashboardScreen(
     onNavigateToDirectoryWithStatus: (EmploymentStatus?) -> Unit,
     onNavigateToDirectoryWithDesignation: (String) -> Unit,
     onEmployeeClick: (String) -> Unit,
+    onQuickEditEmployee: (EmployeeEntity) -> Unit,
     onBackupNowClick: () -> Unit,
     onAddEmployeeClick: () -> Unit,
-    onOpenSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sabColors = SabTheme.colors
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.TopCenter
+    LiquidGlassBackdrop(
+        modifier = modifier.fillMaxSize()
     ) {
         LazyColumn(
             modifier = Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxSize()
                 .widthIn(max = 720.dp),
             contentPadding = PaddingValues(bottom = 24.dp),
@@ -103,10 +108,11 @@ fun DashboardScreen(
 
             item(key = "backup_banner", contentType = "banner") {
                 AnimatedVisibility(visible = uiState.isBackupOverdue) {
-                    Surface(
-                        color = sabColors.accentContainer,
+                    LiquidGlassCard(
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, sabColors.accent.copy(alpha = 0.5f)),
+                        elevated = true,
+                        accentBorderColor = sabColors.accent,
+                        containerTint = sabColors.accentContainer.copy(alpha = 0.85f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -151,7 +157,7 @@ fun DashboardScreen(
                 }
             }
 
-            // 2x2 KPI Summary Cards
+            // 2x2 Liquid Glass KPI Summary Cards
             item(key = "kpi_grid", contentType = "kpi") {
                 Column(
                     modifier = Modifier
@@ -216,12 +222,62 @@ fun DashboardScreen(
                 }
             }
 
+            // Quick Actions Row for fast navigation
+            item(key = "quick_actions", contentType = "actions") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { onNavigateToDirectoryWithStatus(null) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("dashboard_browse_directory_button")
+                    ) {
+                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Search Directory", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (uiState.isManagementMode) {
+                        OutlinedButton(
+                            onClick = onAddEmployeeClick,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dashboard_add_employee_button")
+                        ) {
+                            Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Add Staff", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onBackupNowClick,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dashboard_export_zip_button")
+                        ) {
+                            Icon(Icons.Outlined.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("ZIP Backup", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+
             if (uiState.verificationFlaggedEmployees.isNotEmpty()) {
                 item(key = "verification_banner", contentType = "banner") {
-                    Surface(
-                        color = sabColors.verificationAmberContainer,
+                    LiquidGlassCard(
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, sabColors.verificationAmber.copy(alpha = 0.5f)),
+                        accentBorderColor = sabColors.verificationAmber,
+                        containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.85f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -267,16 +323,15 @@ fun DashboardScreen(
                 item(key = "designation_header", contentType = "section_header") {
                     SectionHeader(
                         title = "Designation Breakdown",
-                        trailing = "${uiState.designationStats.size} roles",
+                        trailing = "${uiState.designationStats.size} roles • Tap to filter",
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
 
                 item(key = "designation_card", contentType = "designation_stats") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    LiquidGlassCard(
                         shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        elevated = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -313,6 +368,9 @@ fun DashboardScreen(
                     EmployeeRowCard(
                         employee = employee,
                         onClick = { onEmployeeClick(employee.employeeId) },
+                        onQuickEditClick = if (uiState.isManagementMode) {
+                            { onQuickEditEmployee(employee) }
+                        } else null,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -331,15 +389,14 @@ private fun DashboardKpiCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
+    LiquidGlassCard(
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevated = true,
+        accentBorderColor = accentColor.copy(alpha = 0.45f),
+        onClick = onClick,
         modifier = modifier
-            .clip(MaterialTheme.shapes.large)
-            .clickable(onClick = onClick)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(15.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -347,8 +404,8 @@ private fun DashboardKpiCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(11.dp))
                         .background(containerColor),
                     contentAlignment = Alignment.Center
                 ) {
@@ -356,7 +413,7 @@ private fun DashboardKpiCard(
                         imageVector = icon,
                         contentDescription = title,
                         tint = accentColor,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 Text(
@@ -389,7 +446,7 @@ private fun DesignationStatRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp)
             .testTag("designation_stat_${stat.designation}")

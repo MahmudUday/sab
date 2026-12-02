@@ -24,7 +24,8 @@ sealed class AddEmployeeResult {
 }
 
 sealed class UpdateEmployeeResult {
-    data object Success : UpdateEmployeeResult()
+    data class Success(val savedEmployeeId: String) : UpdateEmployeeResult()
+    data class DuplicateId(val existingId: String) : UpdateEmployeeResult()
     data class ValidationError(val message: String) : UpdateEmployeeResult()
 }
 
@@ -119,30 +120,112 @@ class EmployeeRepository(
         }
     }
 
-    suspend fun updateEmployee(employee: EmployeeEntity): UpdateEmployeeResult = withContext(Dispatchers.IO) {
+    suspend fun updateEmployee(
+        original: EmployeeEntity,
+        updated: EmployeeEntity,
+        pendingPhotoUri: Uri? = null,
+        removeExistingPhoto: Boolean = false
+    ): UpdateEmployeeResult = withContext(Dispatchers.IO) {
+        val cleanId = updated.employeeId.trim()
+        val cleanName = updated.fullName.trim()
+        val cleanDesignation = updated.designation.trim()
+
         val validationError = EmployeeValidator.validateEmployeeFields(
-            employeeId = employee.employeeId,
-            fullName = employee.fullName,
-            designation = employee.designation,
-            joiningDate = employee.joiningDate,
-            contactNumber = employee.contactNumber
+            employeeId = cleanId,
+            fullName = cleanName,
+            designation = cleanDesignation,
+            joiningDate = updated.joiningDate,
+            contactNumber = updated.contactNumber
         )
         if (validationError != null) {
             return@withContext UpdateEmployeeResult.ValidationError(validationError)
         }
 
-        employeeDao.updateEmployee(
-            employee.copy(
-                fullName = employee.fullName.trim(),
-                designation = employee.designation.trim(),
-                department = employee.department.trim(),
-                joiningDate = employee.joiningDate.trim(),
-                contactNumber = employee.contactNumber.trim(),
-                remarks = employee.remarks.trim(),
-                updatedAt = System.currentTimeMillis()
-            )
+        if (updated.status != EmploymentStatus.ACTIVE) {
+            val leavingErr = EmployeeValidator.validateOptionalDate(updated.leavingDate.orEmpty(), "Leaving Date")
+            if (leavingErr != null) {
+                return@withContext UpdateEmployeeResult.ValidationError(leavingErr)
+            }
+        }
+
+        // Prevent case-insensitive duplicate ID when changing employeeId
+        if (!cleanId.equals(original.employeeId, ignoreCase = true)) {
+            if (employeeDao.countByEmployeeId(cleanId) > 0) {
+                return@withContext UpdateEmployeeResult.DuplicateId(cleanId)
+            }
+        }
+
+        val oldPhotoPath = original.photoPath
+        var newlyCopiedPhotoFile: File? = null
+        val finalPhotoPath: String? = when {
+            pendingPhotoUri != null -> {
+                val copied = copyUriToPhotoFile(cleanId, pendingPhotoUri)
+                    ?: return@withContext UpdateEmployeeResult.ValidationError("Could not load selected photo. Existing photo was preserved.")
+                newlyCopiedPhotoFile = File(copied)
+                copied
+            }
+            removeExistingPhoto -> null
+            else -> oldPhotoPath?.takeIf { File(it).exists() }
+        }
+
+        val now = System.currentTimeMillis()
+        val statusChanged = updated.status != original.status
+        val effectiveLeavingDate = if (updated.status == EmploymentStatus.ACTIVE) {
+            null
+        } else {
+            updated.leavingDate?.trim()?.takeIf { it.isNotBlank() } ?: todayIso()
+        }
+        val effectiveDepartureRemarks = if (updated.status == EmploymentStatus.ACTIVE) {
+            null
+        } else {
+            updated.departureRemarks?.trim()?.takeIf { it.isNotBlank() }
+        }
+
+        val prepared = updated.copy(
+            employeeId = cleanId,
+            fullName = cleanName,
+            designation = cleanDesignation,
+            department = updated.department.trim(),
+            photoPath = finalPhotoPath,
+            joiningDate = updated.joiningDate.trim(),
+            contactNumber = updated.contactNumber.trim(),
+            remarks = updated.remarks.trim(),
+            leavingDate = effectiveLeavingDate,
+            departureRemarks = effectiveDepartureRemarks,
+            updatedAt = now
         )
-        UpdateEmployeeResult.Success
+
+        val historyEntry = if (statusChanged) {
+            StatusHistoryEntity(
+                employeeId = cleanId,
+                previousStatus = original.status,
+                newStatus = prepared.status,
+                effectiveDate = effectiveLeavingDate ?: todayIso(),
+                remarks = effectiveDepartureRemarks ?: when (prepared.status) {
+                    EmploymentStatus.ACTIVE -> "Restored to Active employment"
+                    EmploymentStatus.RESIGNED -> "Marked as Resigned"
+                    EmploymentStatus.TERMINATED -> "Marked as Terminated"
+                },
+                changedAt = now
+            )
+        } else {
+            null
+        }
+
+        try {
+            employeeDao.saveEditedEmployeeAtomic(
+                originalEmployeeId = original.employeeId,
+                updatedEmployee = prepared,
+                statusHistoryEntry = historyEntry
+            )
+            if (oldPhotoPath != null && oldPhotoPath != finalPhotoPath) {
+                runCatching { File(oldPhotoPath).delete() }
+            }
+            UpdateEmployeeResult.Success(cleanId)
+        } catch (t: Throwable) {
+            newlyCopiedPhotoFile?.let { runCatching { it.delete() } }
+            UpdateEmployeeResult.ValidationError(t.message ?: "Failed to update employee.")
+        }
     }
 
     suspend fun updateStatus(
@@ -191,7 +274,7 @@ class EmployeeRepository(
             changedAt = now
         )
         employeeDao.updateEmployeeStatusWithHistory(updated, historyEntry)
-        UpdateEmployeeResult.Success
+        UpdateEmployeeResult.Success(employee.employeeId)
     }
 
     suspend fun deleteEmployee(employeeId: String) = withContext(Dispatchers.IO) {
