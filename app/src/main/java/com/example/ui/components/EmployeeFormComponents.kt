@@ -1,0 +1,501 @@
+package com.example.ui.components
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.model.EmployeeEntity
+import com.example.data.model.EmploymentStatus
+import com.example.ui.viewmodel.DirectoryViewModel.ImportPreview
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ElectricBlueBright
+import com.example.ui.theme.StatusResignedColor
+import com.example.ui.theme.StatusTerminatedColor
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun todayIsoDate(): String {
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+}
+
+@Composable
+fun EmployeeFormDialog(
+    initialEmployee: EmployeeEntity? = null,
+    formError: String? = null,
+    onDismiss: () -> Unit,
+    onSave: (
+        employeeId: String,
+        fullName: String,
+        designation: String,
+        department: String,
+        joiningDate: String,
+        contactNumber: String,
+        remarks: String,
+        needsVerification: Boolean,
+        pendingPhotoUri: Uri?
+    ) -> Unit
+) {
+    val isEdit = initialEmployee != null
+    var employeeId by remember(initialEmployee) { mutableStateOf(initialEmployee?.employeeId.orEmpty()) }
+    var fullName by remember(initialEmployee) { mutableStateOf(initialEmployee?.fullName.orEmpty()) }
+    var designation by remember(initialEmployee) { mutableStateOf(initialEmployee?.designation.orEmpty()) }
+    var department by remember(initialEmployee) { mutableStateOf(initialEmployee?.department.orEmpty()) }
+    var joiningDate by remember(initialEmployee) { mutableStateOf(initialEmployee?.joiningDate.orEmpty()) }
+    var contactNumber by remember(initialEmployee) { mutableStateOf(initialEmployee?.contactNumber.orEmpty()) }
+    var remarks by remember(initialEmployee) { mutableStateOf(initialEmployee?.remarks.orEmpty()) }
+    var needsVerification by remember(initialEmployee) { mutableStateOf(initialEmployee?.needsVerification ?: false) }
+    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) pendingPhotoUri = uri
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                text = if (isEdit) "Edit Employee" else "Add New Employee",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!formError.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = formError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                if (!isEdit) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (pendingPhotoUri != null) {
+                            AsyncImage(
+                                model = pendingPhotoUri,
+                                contentDescription = "Selected employee photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.testTag("form_pick_photo_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddAPhoto,
+                                contentDescription = "Pick photo",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (pendingPhotoUri == null) "Add Photo (Optional)" else "Change Photo")
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = employeeId,
+                    onValueChange = { if (!isEdit) employeeId = it },
+                    enabled = !isEdit,
+                    label = { Text("Employee ID *") },
+                    placeholder = { Text("e.g. SAB-001") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("form_employee_id_input")
+                )
+
+                OutlinedTextField(
+                    value = fullName,
+                    onValueChange = { fullName = it },
+                    label = { Text("Full Name *") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("form_full_name_input")
+                )
+
+                OutlinedTextField(
+                    value = designation,
+                    onValueChange = { designation = it },
+                    label = { Text("Designation *") },
+                    placeholder = { Text("e.g. Plating Operator") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("form_designation_input")
+                )
+
+                OutlinedTextField(
+                    value = department,
+                    onValueChange = { department = it },
+                    label = { Text("Department") },
+                    placeholder = { Text("e.g. Chrome Line / QC") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("form_department_input")
+                )
+
+                OutlinedTextField(
+                    value = joiningDate,
+                    onValueChange = { joiningDate = it },
+                    label = { Text("Joining Date") },
+                    placeholder = { Text("YYYY-MM-DD") },
+                    singleLine = true,
+                    trailingIcon = {
+                        IconButton(onClick = { joiningDate = todayIsoDate() }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Today,
+                                contentDescription = "Set today's date"
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("form_joining_date_input")
+                )
+
+                OutlinedTextField(
+                    value = contactNumber,
+                    onValueChange = { contactNumber = it },
+                    label = { Text("Contact Number (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("form_contact_input")
+                )
+
+                OutlinedTextField(
+                    value = remarks,
+                    onValueChange = { remarks = it },
+                    label = { Text("Remarks") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("form_remarks_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Flag for Verification",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "Mark if spelling or ID needs review",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = needsVerification,
+                        onCheckedChange = { needsVerification = it },
+                        modifier = Modifier.testTag("form_verify_switch")
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        employeeId,
+                        fullName,
+                        designation,
+                        department,
+                        joiningDate,
+                        contactNumber,
+                        remarks,
+                        needsVerification,
+                        pendingPhotoUri
+                    )
+                },
+                modifier = Modifier.testTag("form_save_button")
+            ) {
+                Text(if (isEdit) "Save Changes" else "Add Employee")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("form_cancel_button")
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun DepartureStatusDialog(
+    employeeName: String,
+    targetStatus: EmploymentStatus,
+    onConfirm: (leavingDate: String, departureRemarks: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var leavingDate by remember { mutableStateOf(todayIsoDate()) }
+    var departureRemarks by remember { mutableStateOf("") }
+    val statusColor = if (targetStatus == EmploymentStatus.RESIGNED) {
+        StatusResignedColor
+    } else {
+        StatusTerminatedColor
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                text = "Mark as ${targetStatus.label}",
+                style = MaterialTheme.typography.titleLarge,
+                color = statusColor
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "$employeeName's complete profile will be preserved and moved to Former Employees.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = leavingDate,
+                    onValueChange = { leavingDate = it },
+                    label = { Text("Leaving Date") },
+                    singleLine = true,
+                    trailingIcon = {
+                        IconButton(onClick = { leavingDate = todayIsoDate() }) {
+                            Icon(Icons.Outlined.Today, contentDescription = "Today")
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("departure_date_input")
+                )
+
+                OutlinedTextField(
+                    value = departureRemarks,
+                    onValueChange = { departureRemarks = it },
+                    label = { Text("Departure Remarks") },
+                    placeholder = { Text("Reason or handover notes") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("departure_remarks_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(leavingDate, departureRemarks) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = statusColor,
+                    contentColor = MaterialTheme.colorScheme.background
+                ),
+                modifier = Modifier.testTag("departure_confirm_button")
+            ) {
+                Text("Confirm ${targetStatus.label}")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun ImportPreviewDialog(
+    preview: ImportPreview,
+    onMergeSkipDuplicates: () -> Unit,
+    onReplaceAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                text = "Import ${preview.formatLabel}",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Found ${preview.candidates.size} valid employee records.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (preview.duplicateCount > 0) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, StatusResignedColor.copy(alpha = 0.5f))
+                    ) {
+                        Text(
+                            text = "${preview.duplicateCount} records match existing Employee IDs and will be skipped in Merge mode to prevent duplicates.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StatusResignedColor,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Choose Merge to add new employees safely, or Replace to overwrite the current database.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onReplaceAll,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusTerminatedColor),
+                    modifier = Modifier.testTag("import_replace_button")
+                ) {
+                    Text("Replace")
+                }
+                Button(
+                    onClick = onMergeSkipDuplicates,
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                    modifier = Modifier.testTag("import_merge_button")
+                ) {
+                    Text("Merge")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun PasteRosterDialog(
+    onImportText: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var rawText by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(
+                text = "Paste CSV or JSON Roster",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Paste CSV lines (Employee ID, Full Name, Designation, Department) or a JSON array. Duplicate IDs are automatically prevented.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = rawText,
+                    onValueChange = { rawText = it },
+                    label = { Text("Roster Data") },
+                    placeholder = { Text("SAB-001,John Doe,Plating Operator,Chrome Line") },
+                    minLines = 5,
+                    maxLines = 8,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("paste_roster_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onImportText(rawText) },
+                enabled = rawText.isNotBlank(),
+                modifier = Modifier.testTag("paste_roster_confirm_button")
+            ) {
+                Text("Preview Import")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}

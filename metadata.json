@@ -1,0 +1,6 @@
+{
+  "name": "SAB Electroplaters",
+  "description": "Offline-first industrial Employee Directory for SAB Electroplaters with AMOLED Black & Electric Blue dashboard, instant search, hidden management mode, status preservation, and JSON/CSV backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
