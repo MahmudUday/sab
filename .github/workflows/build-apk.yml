@@ -58,6 +58,7 @@ jobs:
       - name: Run unit tests
         run: |
           ./gradlew :app:testDebugUnitTest \
+            --tests "com.example.InitialEmployeeSeedTest" \
             --tests "com.example.BackupSerializerTest" \
             --tests "com.example.ExampleUnitTest" \
             -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \

@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppPreferences
+import com.example.data.local.InitialEmployeeSeed
 import com.example.data.local.SettingsDataStore
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,6 +101,19 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = DirectoryUiState()
     )
 
+    init {
+        viewModelScope.launch {
+            val prefs = settingsStore.preferencesFlow.first()
+            if (!prefs.hasSeededInitialRoster) {
+                repository.importEmployees(
+                    candidates = InitialEmployeeSeed.createInitialEntities(),
+                    replaceExistingDatabase = false
+                )
+                settingsStore.setInitialRosterSeeded(true)
+            }
+        }
+    }
+
     fun observeEmployee(employeeId: String): StateFlow<EmployeeEntity?> {
         return repository.observeEmployee(employeeId).stateIn(
             scope = viewModelScope,
@@ -128,13 +143,17 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             val matchesDesignation = designationFilter == null ||
                 emp.designation.equals(designationFilter, ignoreCase = true)
             matchesQuery && matchesStatus && matchesDesignation
-        }.sortedWith(compareBy<EmployeeEntity> {
-            when (it.status) {
-                EmploymentStatus.ACTIVE -> 0
-                EmploymentStatus.RESIGNED -> 1
-                EmploymentStatus.TERMINATED -> 2
+        }.sortedWith(
+            compareBy<EmployeeEntity> {
+                when (it.status) {
+                    EmploymentStatus.ACTIVE -> 0
+                    EmploymentStatus.RESIGNED -> 1
+                    EmploymentStatus.TERMINATED -> 2
+                }
             }
-        }.thenBy { it.employeeId.lowercase() })
+                .thenBy { it.employeeId.trim().toIntOrNull() ?: Int.MAX_VALUE }
+                .thenBy { it.employeeId.lowercase() }
+        )
 
         val former = employees
             .filter { it.status == EmploymentStatus.RESIGNED || it.status == EmploymentStatus.TERMINATED }
