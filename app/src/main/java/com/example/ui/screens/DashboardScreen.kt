@@ -131,7 +131,7 @@ fun DashboardScreen(
                                 )
                                 Text(
                                     text = if (uiState.lastBackupTimestamp == 0L) {
-                                        "No JSON backup exported yet. Save a copy to protect your offline records."
+                                        "No backup exported yet. Save a ZIP copy (data + photos) to protect your offline records."
                                     } else {
                                         "Your last backup is older than ${uiState.backupReminderDays} days."
                                     },
@@ -254,12 +254,12 @@ fun DashboardScreen(
                             icon = Icons.Outlined.Badge,
                             title = "Employee Directory is Empty",
                             description = if (uiState.isManagementMode) {
-                                "Management Mode is active. Add employees manually or import your CSV/JSON roster in Settings."
+                                "Management Mode is active. Add employees manually or import your ZIP/CSV/JSON roster in Settings."
                             } else {
-                                "Import your employee roster or add personnel from Settings (or tap the SAB ELECTROPLATERS title 7 times to unlock Management Mode)."
+                                "This device currently has no employee records stored locally."
                             },
-                            actionLabel = if (uiState.isManagementMode) "Add First Employee" else "Open Settings",
-                            onActionClick = if (uiState.isManagementMode) onAddEmployeeClick else onOpenSettingsClick
+                            actionLabel = if (uiState.isManagementMode) "Add First Employee" else null,
+                            onActionClick = if (uiState.isManagementMode) onAddEmployeeClick else null
                         )
                     }
                 }

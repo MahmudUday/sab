@@ -68,6 +68,7 @@ import com.example.ui.screens.FormerEmployeesScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryViewModel
+import com.example.ui.viewmodel.ImportSourceFormat
 import com.example.ui.viewmodel.UiFeedbackEvent
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -112,6 +113,14 @@ fun SabAppRoot(
         SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
     }
 
+    val zipExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri -> uri?.let { viewModel.exportZipToUri(it) } }
+
+    val zipImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.prepareImportFromUri(it, ImportSourceFormat.ZIP) } }
+
     val jsonExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let { viewModel.exportJsonToUri(it) } }
@@ -122,11 +131,11 @@ fun SabAppRoot(
 
     val jsonImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
-    ) { uri -> uri?.let { viewModel.prepareImportFromUri(it, isJson = true) } }
+    ) { uri -> uri?.let { viewModel.prepareImportFromUri(it, ImportSourceFormat.JSON) } }
 
     val csvImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
-    ) { uri -> uri?.let { viewModel.prepareImportFromUri(it, isJson = false) } }
+    ) { uri -> uri?.let { viewModel.prepareImportFromUri(it, ImportSourceFormat.CSV) } }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -268,7 +277,7 @@ fun SabAppRoot(
                                     navController.navigate("profile/${Uri.encode(empId)}")
                                 },
                                 onBackupNowClick = {
-                                    jsonExportLauncher.launch("sab_electroplaters_backup_$dateStamp.json")
+                                    zipExportLauncher.launch("sab_electroplaters_backup_$dateStamp.zip")
                                 },
                                 onAddEmployeeClick = {
                                     editingEmployee = null
@@ -323,12 +332,18 @@ fun SabAppRoot(
                                 uiState = uiState,
                                 onTitleTap = viewModel::onAppTitleTapped,
                                 onThemeModeChange = viewModel::setThemeMode,
-                                onToggleManagementMode = viewModel::setManagementMode,
+                                onLockManagementMode = { viewModel.setManagementMode(false) },
                                 onBackupReminderDaysChange = viewModel::setBackupReminderDays,
                                 onAddEmployeeClick = {
                                     editingEmployee = null
                                     formError = null
                                     showEmployeeForm = true
+                                },
+                                onExportZipClick = {
+                                    zipExportLauncher.launch("sab_electroplaters_backup_$dateStamp.zip")
+                                },
+                                onImportZipClick = {
+                                    zipImportLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
                                 },
                                 onExportJsonClick = {
                                     jsonExportLauncher.launch("sab_electroplaters_backup_$dateStamp.json")
@@ -368,9 +383,11 @@ fun SabAppRoot(
                             val rawId = backStackEntry.arguments?.getString("employeeId").orEmpty()
                             val decodedId = Uri.decode(rawId)
                             val employee by viewModel.observeEmployee(decodedId).collectAsStateWithLifecycle()
+                            val statusHistory by viewModel.observeStatusHistory(decodedId).collectAsStateWithLifecycle()
 
                             EmployeeProfileScreen(
                                 employee = employee,
+                                statusHistory = statusHistory,
                                 isManagementMode = uiState.isManagementMode,
                                 onBack = { navController.popBackStack() },
                                 onEditClick = { target ->

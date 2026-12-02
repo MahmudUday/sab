@@ -1,0 +1,137 @@
+package com.example.data.repository
+
+import com.example.data.model.EmployeeEntity
+import com.example.data.model.StatusHistoryEntity
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+data class ExtractedZipBackup(
+    val payload: ParsedBackupPayload,
+    val stagedPhotoFiles: Map<String, File> // archive entry name ("photos/...") -> staged File
+)
+
+object BackupZipArchive {
+
+    private const val BACKUP_JSON_ENTRY = "backup.json"
+    private const val MAX_JSON_BYTES = 20L * 1024L * 1024L
+    private const val MAX_PHOTO_BYTES = 15L * 1024L * 1024L
+
+    fun writeZipBackup(
+        outputStream: OutputStream,
+        employees: List<EmployeeEntity>,
+        statusHistory: List<StatusHistoryEntity>
+    ) {
+        val jsonContent = BackupSerializer.toJsonBackup(
+            employees = employees,
+            statusHistory = statusHistory,
+            usePortablePhotoNames = true
+        )
+
+        ZipOutputStream(outputStream.buffered()).use { zip ->
+            zip.putNextEntry(ZipEntry(BACKUP_JSON_ENTRY))
+            zip.write(jsonContent.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+
+            val writtenNames = mutableSetOf<String>()
+            employees.forEach { emp ->
+                val path = emp.photoPath ?: return@forEach
+                val file = File(path)
+                if (!file.exists() || !file.isFile) return@forEach
+                val entryName = "photos/${file.name}"
+                if (!writtenNames.add(entryName)) return@forEach
+
+                zip.putNextEntry(ZipEntry(entryName))
+                FileInputStream(file).use { input ->
+                    input.copyTo(zip)
+                }
+                zip.closeEntry()
+            }
+        }
+    }
+
+    fun readZipBackup(
+        inputStream: InputStream,
+        stagingPhotoDir: File
+    ): ExtractedZipBackup {
+        if (!stagingPhotoDir.exists()) {
+            stagingPhotoDir.mkdirs()
+        }
+        val canonicalStagingRoot = stagingPhotoDir.canonicalPath + File.separator
+        var jsonText: String? = null
+        val stagedPhotos = mutableMapOf<String, File>()
+
+        ZipInputStream(inputStream.buffered()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val entryName = entry.name.replace('\\', '/')
+                if (!entry.isDirectory) {
+                    when {
+                        entryName == BACKUP_JSON_ENTRY -> {
+                            jsonText = readBoundedUtf8(zip, MAX_JSON_BYTES)
+                        }
+                        entryName.startsWith("photos/") && !entryName.contains("..") -> {
+                            val fileName = File(entryName).name
+                            if (fileName.isNotBlank()) {
+                                val target = File(stagingPhotoDir, fileName)
+                                if (!target.canonicalPath.startsWith(canonicalStagingRoot)) {
+                                    throw SecurityException("Invalid ZIP photo entry path: $entryName")
+                                }
+                                writeBoundedFile(zip, target, MAX_PHOTO_BYTES)
+                                stagedPhotos[entryName] = target
+                            }
+                        }
+                    }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+
+        val rawJson = jsonText
+            ?: throw IllegalArgumentException("Invalid ZIP backup: missing '$BACKUP_JSON_ENTRY'.")
+        val payload = BackupSerializer.parseJsonBackup(rawJson)
+        return ExtractedZipBackup(
+            payload = payload,
+            stagedPhotoFiles = stagedPhotos
+        )
+    }
+
+    private fun readBoundedUtf8(input: InputStream, maxBytes: Long): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Backup JSON exceeds maximum allowed size.")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private fun writeBoundedFile(input: InputStream, target: File, maxBytes: Long) {
+        val buffer = ByteArray(8192)
+        var total = 0L
+        FileOutputStream(target).use { out ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalArgumentException("Photo entry '${target.name}' exceeds maximum size.")
+                }
+                out.write(buffer, 0, read)
+            }
+        }
+    }
+}

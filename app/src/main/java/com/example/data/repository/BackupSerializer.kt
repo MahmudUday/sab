@@ -2,22 +2,35 @@ package com.example.data.repository
 
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.StatusHistoryEntity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 data class ImportSummary(
     val importedCount: Int,
     val skippedDuplicateCount: Int,
     val skippedInvalidCount: Int,
-    val duplicateIds: List<String> = emptyList()
+    val duplicateIds: List<String> = emptyList(),
+    val restoredPhotosCount: Int = 0
+)
+
+data class ParsedBackupPayload(
+    val employees: List<EmployeeEntity>,
+    val statusHistory: List<StatusHistoryEntity>,
+    val portablePhotoEntries: Map<String, String> = emptyMap() // employeeId -> zip entry path like "photos/abc.jpg"
 )
 
 object BackupSerializer {
 
-    fun toJsonBackup(employees: List<EmployeeEntity>): String {
+    fun toJsonBackup(
+        employees: List<EmployeeEntity>,
+        statusHistory: List<StatusHistoryEntity> = emptyList(),
+        usePortablePhotoNames: Boolean = false
+    ): String {
         val root = JSONObject()
         root.put("app", "SAB Electroplaters Employee Directory")
-        root.put("schemaVersion", 1)
+        root.put("schemaVersion", 2)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("totalCount", employees.size)
 
@@ -28,7 +41,17 @@ object BackupSerializer {
             obj.put("fullName", emp.fullName)
             obj.put("designation", emp.designation)
             obj.put("department", emp.department)
-            obj.put("photoPath", emp.photoPath ?: JSONObject.NULL)
+            val portableName = emp.photoPath?.let { path ->
+                val file = File(path)
+                if (file.exists()) "photos/${file.name}" else null
+            }
+            if (usePortablePhotoNames) {
+                obj.put("photoFileName", portableName ?: JSONObject.NULL)
+                obj.put("photoPath", JSONObject.NULL)
+            } else {
+                obj.put("photoFileName", portableName ?: JSONObject.NULL)
+                obj.put("photoPath", emp.photoPath ?: JSONObject.NULL)
+            }
             obj.put("joiningDate", emp.joiningDate)
             obj.put("contactNumber", emp.contactNumber)
             obj.put("remarks", emp.remarks)
@@ -41,17 +64,36 @@ object BackupSerializer {
             array.put(obj)
         }
         root.put("employees", array)
+
+        val historyArray = JSONArray()
+        statusHistory.forEach { entry ->
+            val hObj = JSONObject()
+            hObj.put("employeeId", entry.employeeId)
+            hObj.put("previousStatus", entry.previousStatus?.name ?: JSONObject.NULL)
+            hObj.put("newStatus", entry.newStatus.name)
+            hObj.put("effectiveDate", entry.effectiveDate)
+            hObj.put("remarks", entry.remarks)
+            hObj.put("changedAt", entry.changedAt)
+            historyArray.put(hObj)
+        }
+        root.put("statusHistory", historyArray)
+
         return root.toString(2)
     }
 
-    fun parseJsonEmployees(jsonText: String): List<EmployeeEntity> {
+    fun parseJsonBackup(jsonText: String): ParsedBackupPayload {
         val trimmed = jsonText.trim()
-        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.isEmpty()) {
+            throw IllegalArgumentException("Backup file is empty.")
+        }
 
+        val rootObj: JSONObject?
         val array = if (trimmed.startsWith("[")) {
+            rootObj = null
             JSONArray(trimmed)
         } else {
             val root = JSONObject(trimmed)
+            rootObj = root
             when {
                 root.has("employees") -> root.getJSONArray("employees")
                 root.has("data") -> root.getJSONArray("data")
@@ -60,7 +102,9 @@ object BackupSerializer {
         }
 
         val now = System.currentTimeMillis()
-        val result = mutableListOf<EmployeeEntity>()
+        val employees = mutableListOf<EmployeeEntity>()
+        val portablePhotos = mutableMapOf<String, String>()
+
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
             val id = obj.optString("employeeId").ifBlank {
@@ -75,11 +119,15 @@ object BackupSerializer {
 
             if (id.isBlank() || name.isBlank()) continue
 
+            val portableFileName = if (obj.isNull("photoFileName")) null else obj.optString("photoFileName").takeIf { it.isNotBlank() }
+            if (portableFileName != null) {
+                portablePhotos[id] = portableFileName
+            }
             val photoRaw = if (obj.isNull("photoPath")) null else obj.optString("photoPath").takeIf { it.isNotBlank() }
             val leavingRaw = if (obj.isNull("leavingDate")) null else obj.optString("leavingDate").takeIf { it.isNotBlank() }
             val depRemarksRaw = if (obj.isNull("departureRemarks")) null else obj.optString("departureRemarks").takeIf { it.isNotBlank() }
 
-            result.add(
+            employees.add(
                 EmployeeEntity(
                     employeeId = id,
                     fullName = name,
@@ -98,8 +146,39 @@ object BackupSerializer {
                 )
             )
         }
-        return result
+
+        val history = mutableListOf<StatusHistoryEntity>()
+        if (rootObj != null && rootObj.has("statusHistory")) {
+            val hArray = rootObj.optJSONArray("statusHistory")
+            if (hArray != null) {
+                for (i in 0 until hArray.length()) {
+                    val hObj = hArray.optJSONObject(i) ?: continue
+                    val empId = hObj.optString("employeeId").trim()
+                    if (empId.isBlank()) continue
+                    val prevStr = if (hObj.isNull("previousStatus")) null else hObj.optString("previousStatus").takeIf { it.isNotBlank() }
+                    history.add(
+                        StatusHistoryEntity(
+                            employeeId = empId,
+                            previousStatus = prevStr?.let { EmploymentStatus.fromString(it) },
+                            newStatus = EmploymentStatus.fromString(hObj.optString("newStatus", "ACTIVE")),
+                            effectiveDate = hObj.optString("effectiveDate", "").trim(),
+                            remarks = hObj.optString("remarks", "").trim(),
+                            changedAt = hObj.optLong("changedAt", now + i)
+                        )
+                    )
+                }
+            }
+        }
+
+        return ParsedBackupPayload(
+            employees = employees,
+            statusHistory = history,
+            portablePhotoEntries = portablePhotos
+        )
     }
+
+    fun parseJsonEmployees(jsonText: String): List<EmployeeEntity> =
+        parseJsonBackup(jsonText).employees
 
     fun toCsv(employees: List<EmployeeEntity>): String {
         val sb = StringBuilder()

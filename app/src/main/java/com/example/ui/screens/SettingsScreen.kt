@@ -26,8 +26,10 @@ import androidx.compose.material.icons.outlined.ContentPasteGo
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.RestorePage
@@ -42,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,9 +70,11 @@ fun SettingsScreen(
     uiState: DirectoryUiState,
     onTitleTap: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
-    onToggleManagementMode: (Boolean) -> Unit,
+    onLockManagementMode: () -> Unit,
     onBackupReminderDaysChange: (Int) -> Unit,
     onAddEmployeeClick: () -> Unit,
+    onExportZipClick: () -> Unit,
+    onImportZipClick: () -> Unit,
     onExportJsonClick: () -> Unit,
     onImportJsonClick: () -> Unit,
     onExportCsvClick: () -> Unit,
@@ -95,7 +98,11 @@ fun SettingsScreen(
                 .widthIn(max = 720.dp)
         ) {
             BrandHeader(
-                subtitle = "Settings • Appearance, Management & Backup",
+                subtitle = if (uiState.isManagementMode) {
+                    "Settings • Management & Complete Backups"
+                } else {
+                    "Settings • Appearance & Local Exports"
+                },
                 isManagementMode = uiState.isManagementMode,
                 onTitleTap = onTitleTap
             )
@@ -171,80 +178,85 @@ fun SettingsScreen(
                     }
                 }
 
-                // Hidden Management Mode Control
-                item(key = "management") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(
-                            1.dp,
-                            if (uiState.isManagementMode) sabColors.accent else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                // Active Management Mode Controls (ONLY shown when unlocked via hidden gesture)
+                if (uiState.isManagementMode) {
+                    item(key = "management") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = MaterialTheme.shapes.large,
+                            border = BorderStroke(1.dp, sabColors.accent),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AdminPanelSettings,
-                                        contentDescription = "Management Mode",
-                                        tint = sabColors.accentSoft,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(
-                                            text = "Management Mode",
-                                            style = MaterialTheme.typography.titleMedium
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.AdminPanelSettings,
+                                            contentDescription = "Management Mode Active",
+                                            tint = sabColors.accentSoft,
+                                            modifier = Modifier.size(24.dp)
                                         )
-                                        Text(
-                                            text = "Tip: Tap 'SAB ELECTROPLATERS' header 7× anywhere to toggle discreetly.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column {
+                                            Text(
+                                                text = "Management Mode Active",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = sabColors.accentSoft
+                                            )
+                                            Text(
+                                                text = "Editing, roster import, and photo controls unlocked.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    OutlinedButton(
+                                        onClick = onLockManagementMode,
+                                        modifier = Modifier.testTag("settings_lock_management_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Lock,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
                                         )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Lock")
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Switch(
-                                    checked = uiState.isManagementMode,
-                                    onCheckedChange = onToggleManagementMode,
-                                    modifier = Modifier.testTag("settings_management_switch")
-                                )
-                            }
 
-                            AnimatedVisibility(visible = uiState.isManagementMode) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    Button(
-                                        onClick = onAddEmployeeClick,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("settings_add_employee_button")
-                                    ) {
-                                        Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Add New Employee")
-                                    }
-                                    OutlinedButton(
-                                        onClick = onPasteRosterClick,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("settings_paste_roster_button")
-                                    ) {
-                                        Icon(Icons.Outlined.ContentPasteGo, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Paste CSV / JSON Employee Roster")
-                                    }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                                Button(
+                                    onClick = onAddEmployeeClick,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_add_employee_button")
+                                ) {
+                                    Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Add New Employee")
+                                }
+
+                                OutlinedButton(
+                                    onClick = onPasteRosterClick,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_paste_roster_button")
+                                ) {
+                                    Icon(Icons.Outlined.ContentPasteGo, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Paste CSV / JSON Employee Roster")
                                 }
                             }
                         }
@@ -264,7 +276,7 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "Backup & Data Management",
+                                text = "Backup & Data Export",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -284,6 +296,17 @@ fun SettingsScreen(
                             )
 
                             Button(
+                                onClick = onExportZipClick,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("export_zip_button")
+                            ) {
+                                Icon(Icons.Outlined.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Export Complete Backup (ZIP + Photos)")
+                            }
+
+                            OutlinedButton(
                                 onClick = onExportJsonClick,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -291,18 +314,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Export Complete Database (JSON)")
-                            }
-
-                            OutlinedButton(
-                                onClick = onImportJsonClick,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("import_json_button")
-                            ) {
-                                Icon(Icons.Outlined.RestorePage, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Import & Restore Backup (JSON)")
+                                Text("Export Database Only (JSON)")
                             }
 
                             OutlinedButton(
@@ -316,15 +328,50 @@ fun SettingsScreen(
                                 Text("Export Employee List (CSV)")
                             }
 
-                            OutlinedButton(
-                                onClick = onImportCsvClick,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("import_csv_button")
-                            ) {
-                                Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Import Employee Roster (CSV)")
+                            if (uiState.isManagementMode) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+
+                                Text(
+                                    text = "Restore & Import (Management Mode)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = sabColors.accentSoft
+                                )
+
+                                OutlinedButton(
+                                    onClick = onImportZipClick,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("import_zip_button")
+                                ) {
+                                    Icon(Icons.Outlined.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Restore Complete Backup (ZIP + Photos)")
+                                }
+
+                                OutlinedButton(
+                                    onClick = onImportJsonClick,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("import_json_button")
+                                ) {
+                                    Icon(Icons.Outlined.RestorePage, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Import & Restore Backup (JSON)")
+                                }
+
+                                OutlinedButton(
+                                    onClick = onImportCsvClick,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("import_csv_button")
+                                ) {
+                                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Import Employee Roster (CSV)")
+                                }
                             }
 
                             HorizontalDivider(
@@ -361,7 +408,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // Danger Zone
+                // Danger Zone (Management Mode only)
                 item(key = "danger") {
                     AnimatedVisibility(visible = uiState.isManagementMode && uiState.totalCount > 0) {
                         Surface(
@@ -380,7 +427,7 @@ fun SettingsScreen(
                                     color = sabColors.statusTerminated
                                 )
                                 Text(
-                                    text = "Export a JSON backup before clearing local records.",
+                                    text = "Export a complete ZIP backup before clearing local records.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -431,7 +478,7 @@ fun SettingsScreen(
                                 color = sabColors.accentSoft
                             )
                             Text(
-                                text = "All employee profiles, photos, departure archives, and statistics are stored locally on this device. No cloud login, no internet connection, and no external servers required.",
+                                text = "All employee profiles, photos, status history, and statistics are stored locally on this device. No cloud login, no internet connection, and no external servers required.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -456,7 +503,7 @@ fun SettingsScreen(
     if (showClearDatabaseConfirm) {
         ConfirmationDialog(
             title = "Clear Entire Database?",
-            message = "This will permanently remove all ${uiState.totalCount} employee records and local photos from this device. This action cannot be undone unless you have a JSON backup.",
+            message = "This will permanently remove all ${uiState.totalCount} employee records, status history, and local photos from this device. This action cannot be undone unless you have a backup.",
             confirmText = "Clear All",
             isDestructive = true,
             onConfirm = {

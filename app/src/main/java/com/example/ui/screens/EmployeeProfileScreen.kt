@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.HideImage
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Storefront
@@ -64,16 +65,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.StatusHistoryEntity
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.DepartureStatusDialog
 import com.example.ui.components.EmployeeAvatar
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.SabTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EmployeeProfileScreen(
     employee: EmployeeEntity?,
+    statusHistory: List<StatusHistoryEntity> = emptyList(),
     isManagementMode: Boolean,
     onBack: () -> Unit,
     onEditClick: (EmployeeEntity) -> Unit,
@@ -393,6 +399,15 @@ fun EmployeeProfileScreen(
                 }
             }
 
+            if (statusHistory.isNotEmpty()) {
+                item(key = "status_history") {
+                    StatusHistoryCard(
+                        history = statusHistory,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
             item(key = "management") {
                 AnimatedVisibility(visible = isManagementMode) {
                     Surface(
@@ -561,3 +576,98 @@ private fun ProfileDetailRow(
         }
     }
 }
+
+@Composable
+private fun StatusHistoryCard(
+    history: List<StatusHistoryEntity>,
+    modifier: Modifier = Modifier
+) {
+    val sabColors = SabTheme.colors
+    val timestampFormat = remember {
+        SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.testTag("profile_status_history_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.History,
+                    contentDescription = "Status History",
+                    tint = sabColors.accentSoft,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Status History",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            history.forEachIndexed { index, entry ->
+                val transitionLabel = if (entry.previousStatus == null) {
+                    "Registered as ${entry.newStatus.label}"
+                } else {
+                    "${entry.previousStatus.label} -> ${entry.newStatus.label}"
+                }
+                val badgeTint = when (entry.newStatus) {
+                    EmploymentStatus.ACTIVE -> sabColors.statusActive
+                    EmploymentStatus.RESIGNED -> sabColors.statusResigned
+                    EmploymentStatus.TERMINATED -> sabColors.statusTerminated
+                }
+                val formattedTime = remember(entry.changedAt) {
+                    timestampFormat.format(Date(entry.changedAt))
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = transitionLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = badgeTint
+                        )
+                        Text(
+                            text = formattedTime,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (entry.effectiveDate.isNotBlank()) {
+                        Text(
+                            text = "Effective: ${entry.effectiveDate}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (entry.remarks.isNotBlank()) {
+                        Text(
+                            text = entry.remarks,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                if (index < history.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+            }
+        }
+    }
+}
+

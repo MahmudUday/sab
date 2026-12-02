@@ -159,8 +159,16 @@ fun EmployeeAvatar(
 
     Box(modifier = modifier.size(size)) {
         if (photoFile != null) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val imageRequest = remember(photoFile) {
+                coil.request.ImageRequest.Builder(context)
+                    .data(photoFile)
+                    .size(256)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = photoFile,
+                model = imageRequest,
                 contentDescription = "Photo of $fullName",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

@@ -395,9 +395,17 @@ fun ImportPreviewDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Found ${preview.candidates.size} valid employee records.",
+                    text = "Validated ${preview.candidates.size} employee record(s)" +
+                        if (preview.photoCount > 0) " with ${preview.photoCount} photo(s)." else ".",
                     style = MaterialTheme.typography.bodyMedium
                 )
+                if (preview.invalidCount > 0) {
+                    Text(
+                        text = "${preview.invalidCount} invalid row(s) were skipped during validation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (preview.duplicateCount > 0) {
                     Surface(
                         color = sabColors.statusResignedContainer,
@@ -405,7 +413,7 @@ fun ImportPreviewDialog(
                         border = BorderStroke(1.dp, sabColors.statusResigned.copy(alpha = 0.5f))
                     ) {
                         Text(
-                            text = "${preview.duplicateCount} records match existing Employee IDs and will be skipped in Merge mode to prevent duplicates.",
+                            text = "${preview.duplicateCount} record(s) match existing IDs and will be skipped in Merge mode to prevent duplicates.",
                             style = MaterialTheme.typography.bodySmall,
                             color = sabColors.statusResigned,
                             modifier = Modifier.padding(10.dp)
@@ -414,7 +422,7 @@ fun ImportPreviewDialog(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Choose Merge to add new employees safely, or Replace to overwrite the current database.",
+                    text = "Choose Merge to add new employees safely, or Replace to atomically replace the current database (auto-rolled back on error).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

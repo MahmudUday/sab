@@ -10,10 +10,14 @@ import com.example.data.local.InitialEmployeeSeed
 import com.example.data.local.SettingsDataStore
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.StatusHistoryEntity
 import com.example.data.repository.AddEmployeeResult
 import com.example.data.repository.BackupSerializer
+import com.example.data.repository.BackupZipArchive
 import com.example.data.repository.EmployeeRepository
-import com.example.data.repository.ImportSummary
+import com.example.data.repository.EmployeeValidator
+import com.example.data.repository.ImportExecutionResult
+import com.example.data.repository.UpdateEmployeeResult
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -25,9 +29,12 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 
 data class DesignationStat(
     val designation: String,
@@ -64,6 +71,8 @@ sealed class UiFeedbackEvent {
     data object EmployeeSaved : UiFeedbackEvent()
 }
 
+enum class ImportSourceFormat { JSON, CSV, ZIP }
+
 class DirectoryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = AppDatabase.getInstance(application)
@@ -77,7 +86,6 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _events = MutableSharedFlow<UiFeedbackEvent>()
     val events: SharedFlow<UiFeedbackEvent> = _events.asSharedFlow()
 
-    // 7-tap hidden gesture tracker on app title
     private var titleTapCount = 0
     private var lastTitleTapTime = 0L
 
@@ -86,8 +94,13 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     data class ImportPreview(
         val formatLabel: String,
+        val sourceFormat: ImportSourceFormat,
         val candidates: List<EmployeeEntity>,
-        val duplicateCount: Int
+        val historyEntries: List<StatusHistoryEntity> = emptyList(),
+        val zipSourceUri: Uri? = null,
+        val duplicateCount: Int,
+        val invalidCount: Int,
+        val photoCount: Int = 0
     )
 
     val uiState: StateFlow<DirectoryUiState> = combine(
@@ -98,11 +111,13 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         settingsStore.preferencesFlow
     ) { employees, query, statusFilter, designationFilter, prefs ->
         buildUiState(employees, query, statusFilter, designationFilter, prefs)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = DirectoryUiState()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = DirectoryUiState()
+        )
 
     init {
         viewModelScope.launch {
@@ -114,6 +129,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 settingsStore.setInitialRosterSeeded(true)
             }
+            repository.pruneOrphanPhotoFiles()
         }
     }
 
@@ -125,6 +141,14 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    fun observeStatusHistory(employeeId: String): StateFlow<List<StatusHistoryEntity>> {
+        return repository.observeStatusHistory(employeeId).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+    }
+
     private fun buildUiState(
         employees: List<EmployeeEntity>,
         query: String,
@@ -132,15 +156,24 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         designationFilter: String?,
         prefs: AppPreferences
     ): DirectoryUiState {
-        val trimmedQuery = query.trim().lowercase()
+        val tokens = query.trim().lowercase(Locale.ROOT)
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+
         val filtered = employees.filter { emp ->
-            val matchesQuery = if (trimmedQuery.isEmpty()) {
+            val matchesQuery = if (tokens.isEmpty()) {
                 true
             } else {
-                emp.employeeId.lowercase().contains(trimmedQuery) ||
-                    emp.fullName.lowercase().contains(trimmedQuery) ||
-                    emp.designation.lowercase().contains(trimmedQuery) ||
-                    emp.department.lowercase().contains(trimmedQuery)
+                val idLower = emp.employeeId.lowercase(Locale.ROOT)
+                val nameLower = emp.fullName.lowercase(Locale.ROOT)
+                val desigLower = emp.designation.lowercase(Locale.ROOT)
+                val deptLower = emp.department.lowercase(Locale.ROOT)
+                tokens.all { token ->
+                    idLower.contains(token) ||
+                        nameLower.contains(token) ||
+                        desigLower.contains(token) ||
+                        deptLower.contains(token)
+                }
             }
             val matchesStatus = statusFilter == null || emp.status == statusFilter
             val matchesDesignation = designationFilter == null ||
@@ -155,7 +188,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
                 .thenBy { it.employeeId.trim().toIntOrNull() ?: Int.MAX_VALUE }
-                .thenBy { it.employeeId.lowercase() }
+                .thenBy { it.employeeId.lowercase(Locale.ROOT) }
         )
 
         val former = employees
@@ -258,7 +291,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             val msg = if (enabled) {
                 "Management Mode enabled — editing controls unlocked"
             } else {
-                "Management Mode disabled — read-only browsing active"
+                "Management Mode locked — read-only browsing active"
             }
             _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
         }
@@ -290,17 +323,12 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         pendingPhotoUri: Uri?
     ) {
         viewModelScope.launch {
-            val cleanId = employeeId.trim()
-            val photoPath = if (pendingPhotoUri != null && cleanId.isNotBlank()) {
-                repository.saveEmployeePhotoLocally(cleanId, pendingPhotoUri)
-            } else null
-
             val entity = EmployeeEntity(
-                employeeId = cleanId,
+                employeeId = employeeId.trim(),
                 fullName = fullName.trim(),
                 designation = designation.trim(),
                 department = department.trim(),
-                photoPath = photoPath,
+                photoPath = null,
                 joiningDate = joiningDate.trim(),
                 contactNumber = contactNumber.trim(),
                 remarks = remarks.trim(),
@@ -308,10 +336,10 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 needsVerification = needsVerification
             )
 
-            when (val result = repository.addEmployee(entity)) {
+            when (val result = repository.addEmployee(entity, pendingPhotoUri)) {
                 is AddEmployeeResult.Success -> {
                     _events.emit(UiFeedbackEvent.EmployeeSaved)
-                    _events.emit(UiFeedbackEvent.ShowSnackbar("Added $cleanId (${entity.fullName})"))
+                    _events.emit(UiFeedbackEvent.ShowSnackbar("Added ID ${entity.employeeId} (${entity.fullName})"))
                 }
                 is AddEmployeeResult.DuplicateId -> {
                     _events.emit(UiFeedbackEvent.AddFormError("Duplicate ID: '${result.existingId}' already exists."))
@@ -334,11 +362,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         needsVerification: Boolean
     ) {
         viewModelScope.launch {
-            if (fullName.isBlank() || designation.isBlank()) {
-                _events.emit(UiFeedbackEvent.AddFormError("Full Name and Designation cannot be empty."))
-                return@launch
-            }
-            repository.updateEmployee(
+            val result = repository.updateEmployee(
                 existing.copy(
                     fullName = fullName.trim(),
                     designation = designation.trim(),
@@ -349,16 +373,22 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                     needsVerification = needsVerification
                 )
             )
-            _events.emit(UiFeedbackEvent.EmployeeSaved)
-            _events.emit(UiFeedbackEvent.ShowSnackbar("Updated ${existing.fullName}"))
+            when (result) {
+                UpdateEmployeeResult.Success -> {
+                    _events.emit(UiFeedbackEvent.EmployeeSaved)
+                    _events.emit(UiFeedbackEvent.ShowSnackbar("Updated ${fullName.trim()}"))
+                }
+                is UpdateEmployeeResult.ValidationError -> {
+                    _events.emit(UiFeedbackEvent.AddFormError(result.message))
+                }
+            }
         }
     }
 
     fun updateEmployeePhoto(employee: EmployeeEntity, photoUri: Uri) {
         viewModelScope.launch {
-            val savedPath = repository.saveEmployeePhotoLocally(employee.employeeId, photoUri)
+            val savedPath = repository.updateEmployeePhoto(employee, photoUri)
             if (savedPath != null) {
-                repository.updateEmployee(employee.copy(photoPath = savedPath))
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Photo updated for ${employee.fullName}"))
             } else {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Could not load selected photo"))
@@ -380,13 +410,19 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         departureRemarks: String?
     ) {
         viewModelScope.launch {
-            repository.updateStatus(employee, newStatus, leavingDate, departureRemarks)
-            val msg = when (newStatus) {
-                EmploymentStatus.ACTIVE -> "${employee.fullName} restored to Active"
-                EmploymentStatus.RESIGNED -> "${employee.fullName} moved to Former Employees (Resigned)"
-                EmploymentStatus.TERMINATED -> "${employee.fullName} moved to Former Employees (Terminated)"
+            when (val result = repository.updateStatus(employee, newStatus, leavingDate, departureRemarks)) {
+                UpdateEmployeeResult.Success -> {
+                    val msg = when (newStatus) {
+                        EmploymentStatus.ACTIVE -> "${employee.fullName} restored to Active"
+                        EmploymentStatus.RESIGNED -> "${employee.fullName} moved to Former Employees (Resigned)"
+                        EmploymentStatus.TERMINATED -> "${employee.fullName} moved to Former Employees (Terminated)"
+                    }
+                    _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
+                }
+                is UpdateEmployeeResult.ValidationError -> {
+                    _events.emit(UiFeedbackEvent.ShowSnackbar(result.message))
+                }
             }
-            _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
         }
     }
 
@@ -401,6 +437,24 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.deleteAllEmployees()
             _events.emit(UiFeedbackEvent.ShowSnackbar("All employee records cleared"))
+        }
+    }
+
+    fun exportZipToUri(uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                        repository.exportZipBackup(out)
+                    } ?: error("Failed to open output stream")
+                }
+            }
+            if (result.isSuccess) {
+                settingsStore.setLastBackupTimestamp(System.currentTimeMillis())
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Complete ZIP backup (data + photos) exported"))
+            } else {
+                _events.emit(UiFeedbackEvent.ShowSnackbar("ZIP export failed: ${result.exceptionOrNull()?.message}"))
+            }
         }
     }
 
@@ -442,32 +496,69 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun prepareImportFromUri(uri: Uri, isJson: Boolean) {
+    fun prepareImportFromUri(uri: Uri, format: ImportSourceFormat) {
         viewModelScope.launch {
-            val parsed = withContext(Dispatchers.IO) {
+            val parsedResult = withContext(Dispatchers.IO) {
                 runCatching {
-                    val text = getApplication<Application>().contentResolver.openInputStream(uri)
-                        ?.bufferedReader(Charsets.UTF_8)
-                        ?.use { it.readText() }
-                        ?: error("Could not read selected file")
-                    if (isJson) BackupSerializer.parseJsonEmployees(text)
-                    else BackupSerializer.parseCsvEmployees(text)
+                    val cr = getApplication<Application>().contentResolver
+                    when (format) {
+                        ImportSourceFormat.ZIP -> {
+                            val tempStaging = File(getApplication<Application>().cacheDir, "zip_preview_${System.currentTimeMillis()}")
+                            try {
+                                val extracted = cr.openInputStream(uri)?.use { input ->
+                                    BackupZipArchive.readZipBackup(input, tempStaging)
+                                } ?: error("Could not read selected ZIP file")
+                                val validation = EmployeeValidator.validateImportBatch(extracted.payload.employees)
+                                Triple(extracted.payload, validation, extracted.stagedPhotoFiles.size)
+                            } finally {
+                                runCatching { tempStaging.deleteRecursively() }
+                            }
+                        }
+                        ImportSourceFormat.JSON -> {
+                            val text = cr.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                ?: error("Could not read selected file")
+                            val payload = BackupSerializer.parseJsonBackup(text)
+                            val validation = EmployeeValidator.validateImportBatch(payload.employees)
+                            Triple(payload, validation, 0)
+                        }
+                        ImportSourceFormat.CSV -> {
+                            val text = cr.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                ?: error("Could not read selected file")
+                            val employees = BackupSerializer.parseCsvEmployees(text)
+                            val payload = com.example.data.repository.ParsedBackupPayload(employees, emptyList())
+                            val validation = EmployeeValidator.validateImportBatch(employees)
+                            Triple(payload, validation, 0)
+                        }
+                    }
                 }
             }
-            parsed.onSuccess { candidates ->
-                if (candidates.isEmpty()) {
-                    _events.emit(UiFeedbackEvent.ShowSnackbar("No valid employee records found in file"))
+
+            parsedResult.onSuccess { (payload, validation, photoCount) ->
+                if (validation.validEmployees.isEmpty()) {
+                    val reason = validation.errors.firstOrNull() ?: "No valid employee records found in file"
+                    _events.emit(UiFeedbackEvent.ShowSnackbar(reason))
                 } else {
-                    val existingKeys = uiState.value.allEmployees.map { it.employeeId.uppercase() }.toSet()
-                    val dupes = candidates.count { existingKeys.contains(it.employeeId.trim().uppercase()) }
+                    val existingKeys = uiState.value.allEmployees.map { it.employeeId.lowercase(Locale.ROOT) }.toSet()
+                    val existingMatchCount = validation.validEmployees.count {
+                        existingKeys.contains(it.employeeId.lowercase(Locale.ROOT))
+                    }
                     _importPreviewState.value = ImportPreview(
-                        formatLabel = if (isJson) "JSON Backup" else "CSV Roster",
-                        candidates = candidates,
-                        duplicateCount = dupes
+                        formatLabel = when (format) {
+                            ImportSourceFormat.ZIP -> "ZIP Backup (Data + Photos)"
+                            ImportSourceFormat.JSON -> "JSON Backup"
+                            ImportSourceFormat.CSV -> "CSV Roster"
+                        },
+                        sourceFormat = format,
+                        candidates = validation.validEmployees,
+                        historyEntries = payload.statusHistory,
+                        zipSourceUri = if (format == ImportSourceFormat.ZIP) uri else null,
+                        duplicateCount = existingMatchCount + validation.batchDuplicateIds.size,
+                        invalidCount = validation.invalidRowCount,
+                        photoCount = photoCount
                     )
                 }
             }.onFailure { err ->
-                _events.emit(UiFeedbackEvent.ShowSnackbar("Invalid file format: ${err.message}"))
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Invalid backup file: ${err.message}"))
             }
         }
     }
@@ -482,22 +573,35 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             val parsed = withContext(Dispatchers.Default) {
                 runCatching {
                     if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-                        "JSON" to BackupSerializer.parseJsonEmployees(trimmed)
+                        val payload = BackupSerializer.parseJsonBackup(trimmed)
+                        Triple("JSON Paste", ImportSourceFormat.JSON, payload)
                     } else {
-                        "CSV" to BackupSerializer.parseCsvEmployees(trimmed)
+                        val employees = BackupSerializer.parseCsvEmployees(trimmed)
+                        Triple(
+                            "CSV Paste",
+                            ImportSourceFormat.CSV,
+                            com.example.data.repository.ParsedBackupPayload(employees, emptyList())
+                        )
                     }
                 }
             }
-            parsed.onSuccess { (label, candidates) ->
-                if (candidates.isEmpty()) {
-                    _events.emit(UiFeedbackEvent.ShowSnackbar("Could not find valid ID + Name rows"))
+            parsed.onSuccess { (label, format, payload) ->
+                val validation = EmployeeValidator.validateImportBatch(payload.employees)
+                if (validation.validEmployees.isEmpty()) {
+                    val reason = validation.errors.firstOrNull() ?: "Could not find valid ID + Name rows"
+                    _events.emit(UiFeedbackEvent.ShowSnackbar(reason))
                 } else {
-                    val existingKeys = uiState.value.allEmployees.map { it.employeeId.uppercase() }.toSet()
-                    val dupes = candidates.count { existingKeys.contains(it.employeeId.trim().uppercase()) }
+                    val existingKeys = uiState.value.allEmployees.map { it.employeeId.lowercase(Locale.ROOT) }.toSet()
+                    val existingMatchCount = validation.validEmployees.count {
+                        existingKeys.contains(it.employeeId.lowercase(Locale.ROOT))
+                    }
                     _importPreviewState.value = ImportPreview(
-                        formatLabel = "$label Paste",
-                        candidates = candidates,
-                        duplicateCount = dupes
+                        formatLabel = label,
+                        sourceFormat = format,
+                        candidates = validation.validEmployees,
+                        historyEntries = payload.statusHistory,
+                        duplicateCount = existingMatchCount + validation.batchDuplicateIds.size,
+                        invalidCount = validation.invalidRowCount
                     )
                 }
             }.onFailure { err ->
@@ -514,17 +618,42 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         val preview = _importPreviewState.value ?: return
         _importPreviewState.value = null
         viewModelScope.launch {
-            val summary: ImportSummary = repository.importEmployees(
-                candidates = preview.candidates,
-                replaceExistingDatabase = replaceExistingDatabase
-            )
-            val msg = buildString {
-                append("Imported ${summary.importedCount} employees")
-                if (summary.skippedDuplicateCount > 0) {
-                    append(" • Skipped ${summary.skippedDuplicateCount} duplicate IDs")
+            val executionResult = if (preview.sourceFormat == ImportSourceFormat.ZIP && preview.zipSourceUri != null) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        getApplication<Application>().contentResolver.openInputStream(preview.zipSourceUri)?.use { input ->
+                            repository.importZipBackup(input, replaceExistingDatabase)
+                        } ?: ImportExecutionResult.Failure("Could not reopen ZIP backup file.")
+                    }.getOrElse { err ->
+                        ImportExecutionResult.Failure(err.message ?: "ZIP restore failed.")
+                    }
+                }
+            } else {
+                repository.importEmployees(
+                    candidates = preview.candidates,
+                    historyCandidates = preview.historyEntries,
+                    replaceExistingDatabase = replaceExistingDatabase
+                )
+            }
+
+            when (executionResult) {
+                is ImportExecutionResult.Success -> {
+                    val summary = executionResult.summary
+                    val msg = buildString {
+                        append("Imported ${summary.importedCount} employees")
+                        if (summary.restoredPhotosCount > 0) {
+                            append(" • ${summary.restoredPhotosCount} photos")
+                        }
+                        if (summary.skippedDuplicateCount > 0) {
+                            append(" • Skipped ${summary.skippedDuplicateCount} duplicates")
+                        }
+                    }
+                    _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
+                }
+                is ImportExecutionResult.Failure -> {
+                    _events.emit(UiFeedbackEvent.ShowSnackbar(executionResult.message))
                 }
             }
-            _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
         }
     }
 }
