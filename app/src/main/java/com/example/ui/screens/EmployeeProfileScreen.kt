@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.DepartureStatusDialog
@@ -255,6 +256,27 @@ fun EmployeeProfileScreen(
                             Spacer(modifier = Modifier.height(10.dp))
 
                             StatusBadge(status = employee.status)
+
+                            if (isManagementMode && employee.photoSyncStatus != PhotoSyncStatus.NONE) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                val (syncLabel, syncTint) = when (employee.photoSyncStatus) {
+                                    PhotoSyncStatus.SYNCED -> "Photo Synced to Cloud" to sabColors.accentSoft
+                                    PhotoSyncStatus.PENDING_UPLOAD -> "Photo Pending Cloud Sync" to sabColors.verificationAmber
+                                    PhotoSyncStatus.FAILED -> "Photo Sync Retry Queued" to sabColors.statusTerminated
+                                    PhotoSyncStatus.NONE -> "" to sabColors.accentSoft
+                                }
+                                Surface(
+                                    color = syncTint.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = syncLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = syncTint,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
 
                             if (isManagementMode) {
                                 Spacer(modifier = Modifier.height(14.dp))

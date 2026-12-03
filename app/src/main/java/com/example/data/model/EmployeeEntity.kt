@@ -18,5 +18,9 @@ data class EmployeeEntity(
     val departureRemarks: String? = null,
     val needsVerification: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val photoHash: String? = null,
+    val remotePhotoUrl: String? = null,
+    val photoSyncStatus: PhotoSyncStatus = PhotoSyncStatus.NONE,
+    val photoUpdatedAt: Long = 0L
 )

@@ -1,7 +1,16 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.ContentResolver
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
@@ -10,15 +19,20 @@ import com.example.data.local.InitialEmployeeSeed
 import com.example.data.local.SettingsDataStore
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.PendingPhotoSyncEntity
+import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
 import com.example.data.repository.AddEmployeeResult
 import com.example.data.repository.BackupSerializer
 import com.example.data.repository.BackupZipArchive
+import com.example.data.repository.BulkPhotoImportResult
+import com.example.data.repository.BulkPhotoPreview
 import com.example.data.repository.EmployeeRepository
 import com.example.data.repository.EmployeeValidator
 import com.example.data.repository.ImportExecutionResult
+import com.example.data.repository.PhotoSyncSummary
+import com.example.data.repository.SelectedPhotoFile
 import com.example.data.repository.UpdateEmployeeResult
-import androidx.compose.runtime.Immutable
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -65,6 +79,10 @@ data class DirectoryUiState(
     val backupReminderDays: Int = 7,
     val isBackupOverdue: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val pendingPhotoSyncCount: Int = 0,
+    val failedPhotoSyncCount: Int = 0,
+    val isPhotoSyncRunning: Boolean = false,
+    val isSupabaseConfigured: Boolean = false,
     val isLoading: Boolean = true
 )
 
@@ -72,6 +90,18 @@ sealed class UiFeedbackEvent {
     data class ShowSnackbar(val message: String) : UiFeedbackEvent()
     data class AddFormError(val message: String) : UiFeedbackEvent()
     data class EmployeeSaved(val savedId: String, val renamedFromId: String? = null) : UiFeedbackEvent()
+}
+
+sealed interface BulkPhotoImportUiState {
+    data object Idle : BulkPhotoImportUiState
+    data class Scanning(val sourceLabel: String) : BulkPhotoImportUiState
+    data class Preview(val preview: BulkPhotoPreview) : BulkPhotoImportUiState
+    data class Importing(val processed: Int, val total: Int) : BulkPhotoImportUiState
+    data class Completed(
+        val importResult: BulkPhotoImportResult,
+        val syncSummary: PhotoSyncSummary?
+    ) : BulkPhotoImportUiState
+    data class Error(val message: String) : BulkPhotoImportUiState
 }
 
 enum class ImportSourceFormat { JSON, CSV, ZIP }
@@ -95,6 +125,13 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _importPreviewState = MutableStateFlow<ImportPreview?>(null)
     val importPreviewState: StateFlow<ImportPreview?> = _importPreviewState.asStateFlow()
 
+    private val _bulkPhotoImportState = MutableStateFlow<BulkPhotoImportUiState>(BulkPhotoImportUiState.Idle)
+    val bulkPhotoImportState: StateFlow<BulkPhotoImportUiState> = _bulkPhotoImportState.asStateFlow()
+
+    private val _isPhotoSyncRunning = MutableStateFlow(false)
+
+    private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+
     data class ImportPreview(
         val formatLabel: String,
         val sourceFormat: ImportSourceFormat,
@@ -106,20 +143,42 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         val photoCount: Int = 0
     )
 
-    val uiState: StateFlow<DirectoryUiState> = combine(
-        repository.allEmployees,
+    private val syncStatusFlow = combine(
+        repository.pendingPhotoSyncs,
+        _isPhotoSyncRunning
+    ) { pendingList, syncRunning ->
+        pendingList to syncRunning
+    }
+
+    private val filterFlow = combine(
         _searchQuery,
         _selectedStatusFilter,
-        _selectedDesignationFilter,
-        settingsStore.preferencesFlow
-    ) { employees, query, statusFilter, designationFilter, prefs ->
-        buildUiState(employees, query, statusFilter, designationFilter, prefs)
+        _selectedDesignationFilter
+    ) { query, statusFilter, designationFilter ->
+        Triple(query, statusFilter, designationFilter)
+    }
+
+    val uiState: StateFlow<DirectoryUiState> = combine(
+        repository.allEmployees,
+        filterFlow,
+        settingsStore.preferencesFlow,
+        syncStatusFlow
+    ) { employees, filters, prefs, syncPair ->
+        buildUiState(
+            employees = employees,
+            query = filters.first,
+            statusFilter = filters.second,
+            designationFilter = filters.third,
+            prefs = prefs,
+            pendingSyncs = syncPair.first,
+            isPhotoSyncRunning = syncPair.second
+        )
     }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = DirectoryUiState()
+            initialValue = DirectoryUiState(isSupabaseConfigured = repository.isSupabaseConfigured())
         )
 
     init {
@@ -133,6 +192,52 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 settingsStore.setInitialRosterSeeded(true)
             }
             repository.pruneOrphanPhotoFiles()
+            if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
+                syncPendingPhotosInternal(showFeedback = false)
+            }
+        }
+        registerNetworkSyncObserver()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        connectivityCallback?.let { cb ->
+            runCatching {
+                val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        connectivityCallback = null
+    }
+
+    private fun registerNetworkSyncObserver() {
+        runCatching {
+            val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    viewModelScope.launch {
+                        if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
+                            syncPendingPhotosInternal(showFeedback = false)
+                        }
+                    }
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                        viewModelScope.launch {
+                            if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
+                                syncPendingPhotosInternal(showFeedback = false)
+                            }
+                        }
+                    }
+                }
+            }
+            cm.registerNetworkCallback(request, callback)
+            connectivityCallback = callback
         }
     }
 
@@ -157,7 +262,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         query: String,
         statusFilter: EmploymentStatus?,
         designationFilter: String?,
-        prefs: AppPreferences
+        prefs: AppPreferences,
+        pendingSyncs: List<PendingPhotoSyncEntity>,
+        isPhotoSyncRunning: Boolean
     ): DirectoryUiState {
         val tokens = query.trim().lowercase(Locale.ROOT)
             .split(Regex("\\s+"))
@@ -225,6 +332,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 (now - prefs.lastBackupTimestamp) > prefs.backupReminderDays * millisPerDay
             )
 
+        val failedCount = pendingSyncs.count { it.attemptCount > 0 } +
+            employees.count { it.photoSyncStatus == PhotoSyncStatus.FAILED && pendingSyncs.none { q -> q.employeeId == it.employeeId } }
+
         return DirectoryUiState(
             allEmployees = employees,
             filteredEmployees = filtered,
@@ -245,6 +355,10 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             backupReminderDays = prefs.backupReminderDays,
             isBackupOverdue = overdue,
             themeMode = prefs.themeMode,
+            pendingPhotoSyncCount = pendingSyncs.size,
+            failedPhotoSyncCount = failedCount,
+            isPhotoSyncRunning = isPhotoSyncRunning,
+            isSupabaseConfigured = repository.isSupabaseConfigured(),
             isLoading = false
         )
     }
@@ -343,6 +457,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 is AddEmployeeResult.Success -> {
                     _events.emit(UiFeedbackEvent.EmployeeSaved(savedId = entity.employeeId))
                     _events.emit(UiFeedbackEvent.ShowSnackbar("Added ID ${entity.employeeId} (${entity.fullName})"))
+                    if (pendingPhotoUri != null) {
+                        launch { syncPendingPhotosInternal(showFeedback = false) }
+                    }
                 }
                 is AddEmployeeResult.DuplicateId -> {
                     _events.emit(UiFeedbackEvent.AddFormError("Duplicate ID: '${result.existingId}' already exists."))
@@ -399,6 +516,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     )
                     _events.emit(UiFeedbackEvent.ShowSnackbar("Updated ${fullName.trim()} (ID ${result.savedEmployeeId})"))
+                    if (pendingPhotoUri != null || removeExistingPhoto) {
+                        launch { syncPendingPhotosInternal(showFeedback = false) }
+                    }
                 }
                 is UpdateEmployeeResult.DuplicateId -> {
                     _events.emit(UiFeedbackEvent.AddFormError("Duplicate ID: '${result.existingId}' already exists."))
@@ -415,6 +535,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             val savedPath = repository.updateEmployeePhoto(employee, photoUri)
             if (savedPath != null) {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Photo updated for ${employee.fullName}"))
+                launch { syncPendingPhotosInternal(showFeedback = false) }
             } else {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Could not load selected photo"))
             }
@@ -425,6 +546,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.removeEmployeePhoto(employee)
             _events.emit(UiFeedbackEvent.ShowSnackbar("Photo removed"))
+            launch { syncPendingPhotosInternal(showFeedback = false) }
         }
     }
 
@@ -683,5 +805,240 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         }
+    }
+
+    // ---- Bulk Employee Photo Import & Cloud Sync ----
+
+    fun prepareBulkPhotoImportFromUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _bulkPhotoImportState.value = BulkPhotoImportUiState.Scanning("Inspecting ${uris.size} selected file(s)...")
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cr = getApplication<Application>().contentResolver
+                    val files = uris.mapNotNull { uri -> queryUriDisplayMeta(cr, uri) }
+                    repository.buildBulkPhotoImportPreview(files)
+                }
+            }
+            result.onSuccess { preview ->
+                if (preview.totalSelected == 0) {
+                    _bulkPhotoImportState.value = BulkPhotoImportUiState.Error("No readable files were found in your selection.")
+                } else {
+                    _bulkPhotoImportState.value = BulkPhotoImportUiState.Preview(preview)
+                }
+            }.onFailure { err ->
+                _bulkPhotoImportState.value = BulkPhotoImportUiState.Error(
+                    err.message ?: "Failed to inspect selected image files."
+                )
+            }
+        }
+    }
+
+    fun prepareBulkPhotoImportFromFolder(treeUri: Uri) {
+        viewModelScope.launch {
+            _bulkPhotoImportState.value = BulkPhotoImportUiState.Scanning("Scanning selected folder for employee photos...")
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cr = getApplication<Application>().contentResolver
+                    val files = collectFilesFromSafTree(cr, treeUri)
+                    repository.buildBulkPhotoImportPreview(files)
+                }
+            }
+            result.onSuccess { preview ->
+                if (preview.totalSelected == 0) {
+                    _bulkPhotoImportState.value = BulkPhotoImportUiState.Error("The selected folder does not contain any files.")
+                } else {
+                    _bulkPhotoImportState.value = BulkPhotoImportUiState.Preview(preview)
+                }
+            }.onFailure { err ->
+                _bulkPhotoImportState.value = BulkPhotoImportUiState.Error(
+                    err.message ?: "Failed to scan selected folder."
+                )
+            }
+        }
+    }
+
+    fun confirmBulkPhotoImport(allowOverwriteExisting: Boolean) {
+        val current = _bulkPhotoImportState.value as? BulkPhotoImportUiState.Preview ?: return
+        val preview = current.preview
+        val totalTargets = if (allowOverwriteExisting) preview.matched.size else preview.matchedNewCount
+        if (totalTargets == 0) {
+            _bulkPhotoImportState.value = BulkPhotoImportUiState.Error(
+                "No photos to import. Confirm overwrite if you intend to replace existing employee photos."
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _bulkPhotoImportState.value = BulkPhotoImportUiState.Importing(processed = 0, total = totalTargets)
+            val result = runCatching {
+                val importSummary = repository.applyBulkPhotoImport(
+                    preview = preview,
+                    allowOverwriteExisting = allowOverwriteExisting
+                ) { processed, total ->
+                    _bulkPhotoImportState.value = BulkPhotoImportUiState.Importing(processed, total)
+                }
+                val syncSummary = if (importSummary.queuedSyncCount > 0) {
+                    syncPendingPhotosInternal(showFeedback = false)
+                } else null
+                importSummary to syncSummary
+            }
+            result.onSuccess { (importSummary, syncSummary) ->
+                _bulkPhotoImportState.value = BulkPhotoImportUiState.Completed(
+                    importResult = importSummary,
+                    syncSummary = syncSummary
+                )
+                val toast = buildString {
+                    append("Imported ${importSummary.importedCount} photo(s)")
+                    if (importSummary.skippedExistingCount > 0) {
+                        append(" • ${importSummary.skippedExistingCount} existing preserved")
+                    }
+                    if (syncSummary != null && syncSummary.uploadedCount > 0) {
+                        append(" • ${syncSummary.uploadedCount} synced")
+                    }
+                }
+                _events.emit(UiFeedbackEvent.ShowSnackbar(toast))
+            }.onFailure { err ->
+                _bulkPhotoImportState.value = BulkPhotoImportUiState.Error(
+                    err.message ?: "Bulk photo import failed safely without corrupting records."
+                )
+            }
+        }
+    }
+
+    fun dismissBulkPhotoImport() {
+        val state = _bulkPhotoImportState.value
+        if (state is BulkPhotoImportUiState.Importing) return
+        _bulkPhotoImportState.value = BulkPhotoImportUiState.Idle
+    }
+
+    fun syncPendingPhotosNow() {
+        viewModelScope.launch {
+            syncPendingPhotosInternal(showFeedback = true)
+        }
+    }
+
+    fun recoverPhotosFromSupabase() {
+        if (_isPhotoSyncRunning.value) return
+        viewModelScope.launch {
+            _isPhotoSyncRunning.value = true
+            try {
+                val summary = repository.recoverPhotosFromSupabase()
+                _events.emit(UiFeedbackEvent.ShowSnackbar(summary.message))
+            } catch (t: Throwable) {
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Recovery failed: ${t.message}"))
+            } finally {
+                _isPhotoSyncRunning.value = false
+            }
+        }
+    }
+
+    private suspend fun syncPendingPhotosInternal(showFeedback: Boolean): PhotoSyncSummary? {
+        if (_isPhotoSyncRunning.value) return null
+        _isPhotoSyncRunning.value = true
+        return try {
+            val summary = repository.syncPendingPhotos()
+            if (showFeedback && summary.message.isNotBlank()) {
+                _events.emit(UiFeedbackEvent.ShowSnackbar(summary.message))
+            }
+            summary
+        } catch (t: Throwable) {
+            if (showFeedback) {
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Photo sync failed: ${t.message}"))
+            }
+            null
+        } finally {
+            _isPhotoSyncRunning.value = false
+        }
+    }
+
+    private fun queryUriDisplayMeta(cr: ContentResolver, uri: Uri): SelectedPhotoFile? {
+        var displayName: String? = null
+        var sizeBytes = -1L
+        runCatching {
+            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                            displayName = cursor.getString(nameIdx)
+                        }
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            sizeBytes = cursor.getLong(sizeIdx)
+                        }
+                    }
+                }
+        }
+        val resolvedName = displayName?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: return null
+        val mimeType = runCatching { cr.getType(uri) }.getOrNull()
+        return SelectedPhotoFile(
+            uriString = uri.toString(),
+            displayName = resolvedName,
+            mimeType = mimeType,
+            sizeBytes = sizeBytes
+        )
+    }
+
+    private fun collectFilesFromSafTree(
+        cr: ContentResolver,
+        treeUri: Uri,
+        maxDepth: Int = 6,
+        maxFiles: Int = 2000
+    ): List<SelectedPhotoFile> {
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val queue = ArrayDeque<Pair<String, Int>>()
+        val visitedDirs = HashSet<String>()
+        val collected = mutableListOf<SelectedPhotoFile>()
+
+        queue.addLast(rootDocId to 0)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+
+        while (queue.isNotEmpty() && collected.size < maxFiles) {
+            val (folderId, depth) = queue.removeFirst()
+            if (!visitedDirs.add(folderId)) continue
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderId)
+            runCatching {
+                cr.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+
+                    while (cursor.moveToNext() && collected.size < maxFiles) {
+                        val docId = if (idCol >= 0) cursor.getString(idCol) else null
+                        val name = if (nameCol >= 0) cursor.getString(nameCol) else null
+                        val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                        val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else -1L
+                        if (docId.isNullOrBlank() || name.isNullOrBlank()) continue
+                        if (name.startsWith(".")) continue
+
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            if (depth < maxDepth) {
+                                queue.addLast(docId to (depth + 1))
+                            }
+                        } else {
+                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                            collected.add(
+                                SelectedPhotoFile(
+                                    uriString = docUri.toString(),
+                                    displayName = name,
+                                    mimeType = mime,
+                                    sizeBytes = size
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return collected
     }
 }

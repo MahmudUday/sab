@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,7 +31,7 @@ object BackupSerializer {
     ): String {
         val root = JSONObject()
         root.put("app", "SAB Electroplaters Employee Directory")
-        root.put("schemaVersion", 2)
+        root.put("schemaVersion", 3)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("totalCount", employees.size)
 
@@ -52,6 +53,10 @@ object BackupSerializer {
                 obj.put("photoFileName", portableName ?: JSONObject.NULL)
                 obj.put("photoPath", emp.photoPath ?: JSONObject.NULL)
             }
+            obj.put("photoHash", emp.photoHash ?: JSONObject.NULL)
+            obj.put("remotePhotoUrl", emp.remotePhotoUrl ?: JSONObject.NULL)
+            obj.put("photoSyncStatus", emp.photoSyncStatus.name)
+            obj.put("photoUpdatedAt", emp.photoUpdatedAt)
             obj.put("joiningDate", emp.joiningDate)
             obj.put("contactNumber", emp.contactNumber)
             obj.put("remarks", emp.remarks)
@@ -124,6 +129,10 @@ object BackupSerializer {
                 portablePhotos[id] = portableFileName
             }
             val photoRaw = if (obj.isNull("photoPath")) null else obj.optString("photoPath").takeIf { it.isNotBlank() }
+            val photoHashRaw = if (obj.isNull("photoHash")) null else obj.optString("photoHash").takeIf { it.isNotBlank() }
+            val remoteUrlRaw = if (obj.isNull("remotePhotoUrl")) null else obj.optString("remotePhotoUrl").takeIf { it.isNotBlank() }
+            val syncStatusRaw = PhotoSyncStatus.fromString(obj.optString("photoSyncStatus", "NONE"))
+            val photoUpdatedRaw = obj.optLong("photoUpdatedAt", 0L)
             val leavingRaw = if (obj.isNull("leavingDate")) null else obj.optString("leavingDate").takeIf { it.isNotBlank() }
             val depRemarksRaw = if (obj.isNull("departureRemarks")) null else obj.optString("departureRemarks").takeIf { it.isNotBlank() }
 
@@ -142,7 +151,11 @@ object BackupSerializer {
                     departureRemarks = depRemarksRaw,
                     needsVerification = obj.optBoolean("needsVerification", false),
                     createdAt = obj.optLong("createdAt", now + i),
-                    updatedAt = obj.optLong("updatedAt", now + i)
+                    updatedAt = obj.optLong("updatedAt", now + i),
+                    photoHash = photoHashRaw,
+                    remotePhotoUrl = remoteUrlRaw,
+                    photoSyncStatus = syncStatusRaw,
+                    photoUpdatedAt = photoUpdatedRaw
                 )
             )
         }

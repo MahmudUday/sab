@@ -20,6 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.ContentPasteGo
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -30,11 +34,13 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RestorePage
 import androidx.compose.material.icons.outlined.TableView
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +79,9 @@ fun SettingsScreen(
     onLockManagementMode: () -> Unit,
     onBackupReminderDaysChange: (Int) -> Unit,
     onAddEmployeeClick: () -> Unit,
+    onBulkImportPhotosClick: () -> Unit,
+    onSyncPhotosClick: () -> Unit,
+    onRecoverPhotosClick: () -> Unit,
     onExportZipClick: () -> Unit,
     onImportZipClick: () -> Unit,
     onExportJsonClick: () -> Unit,
@@ -251,6 +260,23 @@ fun SettingsScreen(
                                     Text("Add New Employee")
                                 }
 
+                                Button(
+                                    onClick = onBulkImportPhotosClick,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = sabColors.accentContainer,
+                                        contentColor = sabColors.accentSoft
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_import_employee_photos_button")
+                                ) {
+                                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Import Employee Photos")
+                                }
+
                                 OutlinedButton(
                                     onClick = onPasteRosterClick,
                                     shape = RoundedCornerShape(14.dp),
@@ -262,6 +288,122 @@ fun SettingsScreen(
                                     Icon(Icons.Outlined.ContentPasteGo, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Paste CSV / JSON Employee Roster")
+                                }
+                            }
+                        }
+                    }
+
+                    // Cloud Photo Sync & Reinstall Recovery (Management Mode only)
+                    item(key = "cloud_photo_sync") {
+                        LiquidGlassCard(
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.pendingPhotoSyncCount > 0) {
+                                            Icons.Outlined.CloudQueue
+                                        } else {
+                                            Icons.Outlined.CloudDone
+                                        },
+                                        contentDescription = "Photo Cloud Sync",
+                                        tint = if (uiState.pendingPhotoSyncCount > 0) {
+                                            sabColors.verificationAmber
+                                        } else {
+                                            sabColors.accentSoft
+                                        },
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Cloud Photo Sync (Supabase)",
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        val syncSubtitle = when {
+                                            uiState.isPhotoSyncRunning -> "Synchronizing employee photos..."
+                                            uiState.pendingPhotoSyncCount > 0 ->
+                                                "${uiState.pendingPhotoSyncCount} photo(s) pending upload" +
+                                                    if (uiState.failedPhotoSyncCount > 0) {
+                                                        " (${uiState.failedPhotoSyncCount} awaiting retry)"
+                                                    } else ""
+                                            uiState.isSupabaseConfigured -> "All imported photos synced with Supabase Storage"
+                                            else -> "Offline-first photo queue ready"
+                                        }
+                                        Text(
+                                            text = syncSubtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                if (!uiState.isSupabaseConfigured) {
+                                    Surface(
+                                        color = sabColors.verificationAmberContainer,
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text(
+                                            text = "Configure SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_STORAGE_BUCKET in the Secrets panel to upload and recover photos across installs.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = sabColors.verificationAmber,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onSyncPhotosClick,
+                                        enabled = !uiState.isPhotoSyncRunning && uiState.pendingPhotoSyncCount > 0,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("settings_sync_photos_button")
+                                    ) {
+                                        if (uiState.isPhotoSyncRunning) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Outlined.CloudSync,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Sync Queue")
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = onRecoverPhotosClick,
+                                        enabled = !uiState.isPhotoSyncRunning,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("settings_recover_photos_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CloudDownload,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Recover Cloud")
+                                    }
                                 }
                             }
                         }

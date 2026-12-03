@@ -8,11 +8,12 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.EmployeeEntity
+import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.StatusHistoryEntity
 
 @Database(
-    entities = [EmployeeEntity::class, StatusHistoryEntity::class],
-    version = 2,
+    entities = [EmployeeEntity::class, StatusHistoryEntity::class, PendingPhotoSyncEntity::class],
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(EmployeeConverters::class)
@@ -44,6 +45,31 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `employees` ADD COLUMN `photoHash` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `employees` ADD COLUMN `remotePhotoUrl` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `employees` ADD COLUMN `photoSyncStatus` TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE `employees` ADD COLUMN `photoUpdatedAt` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_sync_queue` (
+                        `employeeId` TEXT NOT NULL,
+                        `localFilePath` TEXT NOT NULL,
+                        `photoHash` TEXT NOT NULL,
+                        `storageObjectPath` TEXT NOT NULL,
+                        `action` TEXT NOT NULL,
+                        `attemptCount` INTEGER NOT NULL,
+                        `lastError` TEXT,
+                        `enqueuedAt` INTEGER NOT NULL,
+                        `lastAttemptAt` INTEGER,
+                        PRIMARY KEY(`employeeId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -51,7 +77,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "sab_electroplaters_directory.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

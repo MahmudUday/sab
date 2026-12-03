@@ -7,6 +7,8 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.example.data.model.EmployeeEntity
+import com.example.data.model.PendingPhotoSyncEntity
+import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -42,6 +44,32 @@ interface EmployeeDao {
     @Update
     suspend fun updateEmployee(employee: EmployeeEntity)
 
+    /**
+     * Photo-only column update: guarantees personal details, designation, department,
+     * status, and remarks are NEVER modified during bulk photo import or cloud sync.
+     */
+    @Query(
+        """
+        UPDATE employees
+        SET photoPath = :photoPath,
+            photoHash = :photoHash,
+            remotePhotoUrl = :remotePhotoUrl,
+            photoSyncStatus = :photoSyncStatus,
+            photoUpdatedAt = :photoUpdatedAt,
+            updatedAt = :updatedAt
+        WHERE employeeId = :employeeId
+        """
+    )
+    suspend fun updateEmployeePhotoMetadataOnly(
+        employeeId: String,
+        photoPath: String?,
+        photoHash: String?,
+        remotePhotoUrl: String?,
+        photoSyncStatus: PhotoSyncStatus,
+        photoUpdatedAt: Long,
+        updatedAt: Long
+    )
+
     @Query("DELETE FROM employees WHERE employeeId = :employeeId")
     suspend fun deleteEmployeeById(employeeId: String)
 
@@ -67,13 +95,42 @@ interface EmployeeDao {
     @Query("DELETE FROM status_history")
     suspend fun deleteAllStatusHistory()
 
+    // Pending photo sync queue queries
+    @Query("SELECT * FROM photo_sync_queue ORDER BY enqueuedAt ASC")
+    fun observePendingPhotoSyncs(): Flow<List<PendingPhotoSyncEntity>>
+
+    @Query("SELECT * FROM photo_sync_queue ORDER BY enqueuedAt ASC")
+    suspend fun getPendingPhotoSyncsOnce(): List<PendingPhotoSyncEntity>
+
+    @Query("SELECT * FROM photo_sync_queue WHERE employeeId = :employeeId LIMIT 1")
+    suspend fun getPendingPhotoSync(employeeId: String): PendingPhotoSyncEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPendingPhotoSync(item: PendingPhotoSyncEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPendingPhotoSyncBatch(items: List<PendingPhotoSyncEntity>)
+
+    @Query("DELETE FROM photo_sync_queue WHERE employeeId = :employeeId")
+    suspend fun deletePendingPhotoSync(employeeId: String)
+
+    @Query("DELETE FROM photo_sync_queue")
+    suspend fun deleteAllPendingPhotoSyncs()
+
+    @Query("UPDATE photo_sync_queue SET employeeId = :newId WHERE employeeId = :oldId")
+    suspend fun renamePendingSyncEmployeeId(oldId: String, newId: String)
+
     @Transaction
     suspend fun addEmployeeWithHistory(
         employee: EmployeeEntity,
-        initialHistory: StatusHistoryEntity
+        initialHistory: StatusHistoryEntity,
+        pendingPhotoSync: PendingPhotoSyncEntity? = null
     ) {
         insertEmployee(employee)
         insertStatusHistory(initialHistory)
+        if (pendingPhotoSync != null) {
+            upsertPendingPhotoSync(pendingPhotoSync)
+        }
     }
 
     @Query("UPDATE employees SET employeeId = :newId WHERE employeeId = :oldId")
@@ -86,15 +143,20 @@ interface EmployeeDao {
     suspend fun saveEditedEmployeeAtomic(
         originalEmployeeId: String,
         updatedEmployee: EmployeeEntity,
-        statusHistoryEntry: StatusHistoryEntity?
+        statusHistoryEntry: StatusHistoryEntity?,
+        pendingPhotoSync: PendingPhotoSyncEntity? = null
     ) {
         if (originalEmployeeId != updatedEmployee.employeeId) {
             renameEmployeePrimaryKey(originalEmployeeId, updatedEmployee.employeeId)
             renameStatusHistoryEmployeeId(originalEmployeeId, updatedEmployee.employeeId)
+            renamePendingSyncEmployeeId(originalEmployeeId, updatedEmployee.employeeId)
         }
         updateEmployee(updatedEmployee)
         if (statusHistoryEntry != null) {
             insertStatusHistory(statusHistoryEntry)
+        }
+        if (pendingPhotoSync != null) {
+            upsertPendingPhotoSync(pendingPhotoSync)
         }
     }
 
@@ -108,10 +170,78 @@ interface EmployeeDao {
     }
 
     @Transaction
+    suspend fun applyPhotoMetadataAndEnqueueSync(
+        employeeId: String,
+        photoPath: String?,
+        photoHash: String?,
+        remotePhotoUrl: String?,
+        photoSyncStatus: PhotoSyncStatus,
+        photoUpdatedAt: Long,
+        updatedAt: Long,
+        pendingPhotoSync: PendingPhotoSyncEntity?
+    ) {
+        updateEmployeePhotoMetadataOnly(
+            employeeId = employeeId,
+            photoPath = photoPath,
+            photoHash = photoHash,
+            remotePhotoUrl = remotePhotoUrl,
+            photoSyncStatus = photoSyncStatus,
+            photoUpdatedAt = photoUpdatedAt,
+            updatedAt = updatedAt
+        )
+        if (pendingPhotoSync != null) {
+            upsertPendingPhotoSync(pendingPhotoSync)
+        }
+    }
+
+    @Transaction
+    suspend fun applyBulkPhotoUpdatesAtomic(
+        updates: List<BulkPhotoUpdateTuple>,
+        syncItems: List<PendingPhotoSyncEntity>
+    ) {
+        updates.forEach { u ->
+            updateEmployeePhotoMetadataOnly(
+                employeeId = u.employeeId,
+                photoPath = u.photoPath,
+                photoHash = u.photoHash,
+                remotePhotoUrl = u.remotePhotoUrl,
+                photoSyncStatus = u.photoSyncStatus,
+                photoUpdatedAt = u.photoUpdatedAt,
+                updatedAt = u.updatedAt
+            )
+        }
+        if (syncItems.isNotEmpty()) {
+            upsertPendingPhotoSyncBatch(syncItems)
+        }
+    }
+
+    @Transaction
+    suspend fun markPhotoSyncedAndDequeue(
+        employeeId: String,
+        photoPath: String?,
+        photoHash: String?,
+        remotePhotoUrl: String?,
+        photoUpdatedAt: Long,
+        updatedAt: Long
+    ) {
+        updateEmployeePhotoMetadataOnly(
+            employeeId = employeeId,
+            photoPath = photoPath,
+            photoHash = photoHash,
+            remotePhotoUrl = remotePhotoUrl,
+            photoSyncStatus = PhotoSyncStatus.SYNCED,
+            photoUpdatedAt = photoUpdatedAt,
+            updatedAt = updatedAt
+        )
+        deletePendingPhotoSync(employeeId)
+    }
+
+    @Transaction
     suspend fun replaceAllAtomic(
         employees: List<EmployeeEntity>,
         historyEntries: List<StatusHistoryEntity>
     ) {
+        deleteAllPendingPhotoSyncs()
         deleteAllStatusHistory()
         deleteAllEmployees()
         if (employees.isNotEmpty()) {
@@ -137,13 +267,25 @@ interface EmployeeDao {
 
     @Transaction
     suspend fun deleteEmployeeWithHistory(employeeId: String) {
+        deletePendingPhotoSync(employeeId)
         deleteStatusHistoryForEmployee(employeeId)
         deleteEmployeeById(employeeId)
     }
 
     @Transaction
     suspend fun deleteAllWithHistory() {
+        deleteAllPendingPhotoSyncs()
         deleteAllStatusHistory()
         deleteAllEmployees()
     }
 }
+
+data class BulkPhotoUpdateTuple(
+    val employeeId: String,
+    val photoPath: String?,
+    val photoHash: String?,
+    val remotePhotoUrl: String?,
+    val photoSyncStatus: PhotoSyncStatus,
+    val photoUpdatedAt: Long,
+    val updatedAt: Long
+)

@@ -1,16 +1,24 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import com.example.data.local.BulkPhotoUpdateTuple
 import com.example.data.local.EmployeeDao
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.PendingPhotoSyncEntity
+import com.example.data.model.PhotoSyncAction
+import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
+import com.example.data.remote.HttpUrlConnectionSupabaseClient
+import com.example.data.remote.SupabaseConfig
+import com.example.data.remote.SupabasePhotoTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -34,11 +42,28 @@ sealed class ImportExecutionResult {
     data class Failure(val message: String) : ImportExecutionResult()
 }
 
+data class BulkPhotoImportResult(
+    val importedCount: Int,
+    val skippedExistingCount: Int,
+    val skippedIdenticalCount: Int,
+    val failedDecodeCount: Int,
+    val queuedSyncCount: Int
+)
+
 class EmployeeRepository(
     private val context: Context,
-    private val employeeDao: EmployeeDao
+    private val employeeDao: EmployeeDao,
+    private val supabaseClient: SupabasePhotoTransport = HttpUrlConnectionSupabaseClient()
 ) {
     val allEmployees: Flow<List<EmployeeEntity>> = employeeDao.getAllEmployees()
+    val pendingPhotoSyncs: Flow<List<PendingPhotoSyncEntity>> = employeeDao.observePendingPhotoSyncs()
+
+    private val photoSyncEngine = PhotoSyncEngine(
+        employeeDao = employeeDao,
+        supabase = supabaseClient,
+        photoDirProvider = { photoStorageDir() },
+        isOnline = { isNetworkConnected() }
+    )
 
     fun observeEmployee(employeeId: String): Flow<EmployeeEntity?> =
         employeeDao.observeEmployeeById(employeeId)
@@ -46,10 +71,23 @@ class EmployeeRepository(
     fun observeStatusHistory(employeeId: String): Flow<List<StatusHistoryEntity>> =
         employeeDao.observeStatusHistory(employeeId)
 
+    fun isSupabaseConfigured(): Boolean = supabaseClient.isConfigured()
+
     private fun photoStorageDir(): File {
         return File(context.filesDir, "employee_photos").apply {
             if (!exists()) mkdirs()
         }
+    }
+
+    private fun isNetworkConnected(): Boolean {
+        return runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(false)
     }
 
     suspend fun addEmployee(
@@ -71,18 +109,18 @@ class EmployeeRepository(
             return@withContext AddEmployeeResult.ValidationError(validationError)
         }
 
-        // Case-insensitive duplicate check BEFORE copying any photo
         val existingCount = employeeDao.countByEmployeeId(cleanId)
         if (existingCount > 0) {
             return@withContext AddEmployeeResult.DuplicateId(cleanId)
         }
 
-        var copiedPhotoFile: File? = null
+        var newlyCreatedPhotoFile: File? = null
         try {
-            val savedPath = if (pendingPhotoUri != null) {
-                copyUriToPhotoFile(cleanId, pendingPhotoUri)?.also { copiedPhotoFile = File(it) }
+            val processed = if (pendingPhotoUri != null) {
+                PhotoImageProcessor.processAndSaveFromUri(context, cleanId, pendingPhotoUri, photoStorageDir())
+                    ?.also { newlyCreatedPhotoFile = it.file }
             } else {
-                employee.photoPath?.takeIf { File(it).exists() }
+                null
             }
 
             val now = System.currentTimeMillis()
@@ -91,7 +129,10 @@ class EmployeeRepository(
                 fullName = cleanName,
                 designation = cleanDesignation,
                 department = employee.department.trim(),
-                photoPath = savedPath,
+                photoPath = processed?.file?.absolutePath ?: employee.photoPath?.takeIf { File(it).exists() },
+                photoHash = processed?.sha256Hex ?: employee.photoHash,
+                photoSyncStatus = if (processed != null) PhotoSyncStatus.PENDING_UPLOAD else employee.photoSyncStatus,
+                photoUpdatedAt = if (processed != null) now else employee.photoUpdatedAt,
                 joiningDate = employee.joiningDate.trim(),
                 contactNumber = employee.contactNumber.trim(),
                 remarks = employee.remarks.trim(),
@@ -106,11 +147,24 @@ class EmployeeRepository(
                 remarks = if (prepared.remarks.isNotBlank()) prepared.remarks else "Initial record created",
                 changedAt = now
             )
-            employeeDao.addEmployeeWithHistory(prepared, initialHistory)
+            val syncItem = processed?.let {
+                PendingPhotoSyncEntity(
+                    employeeId = cleanId,
+                    localFilePath = it.file.absolutePath,
+                    photoHash = it.sha256Hex,
+                    storageObjectPath = SupabaseConfig.buildObjectPath(cleanId, it.sha256Hex),
+                    action = PhotoSyncAction.UPLOAD,
+                    enqueuedAt = now
+                )
+            }
+            employeeDao.addEmployeeWithHistory(prepared, initialHistory, syncItem)
             AddEmployeeResult.Success
         } catch (t: Throwable) {
-            // Rollback copied photo so failed insert never leaves an orphan file
-            copiedPhotoFile?.let { runCatching { it.delete() } }
+            newlyCreatedPhotoFile?.let { file ->
+                if (!isFileReferencedByAnyEmployee(file.absolutePath)) {
+                    runCatching { file.delete() }
+                }
+            }
             val existingNow = employeeDao.countByEmployeeId(cleanId)
             if (existingNow > 0) {
                 AddEmployeeResult.DuplicateId(cleanId)
@@ -148,27 +202,69 @@ class EmployeeRepository(
             }
         }
 
-        // Prevent case-insensitive duplicate ID when changing employeeId
         if (!cleanId.equals(original.employeeId, ignoreCase = true)) {
             if (employeeDao.countByEmployeeId(cleanId) > 0) {
                 return@withContext UpdateEmployeeResult.DuplicateId(cleanId)
             }
         }
 
+        val now = System.currentTimeMillis()
         val oldPhotoPath = original.photoPath
-        var newlyCopiedPhotoFile: File? = null
-        val finalPhotoPath: String? = when {
+        var newlyCreatedFile: File? = null
+
+        var finalPhotoPath = oldPhotoPath?.takeIf { File(it).exists() }
+        var finalPhotoHash = original.photoHash
+        var finalRemoteUrl = original.remotePhotoUrl
+        var finalSyncStatus = original.photoSyncStatus
+        var finalPhotoUpdatedAt = original.photoUpdatedAt
+        var syncItem: PendingPhotoSyncEntity? = null
+
+        when {
             pendingPhotoUri != null -> {
-                val copied = copyUriToPhotoFile(cleanId, pendingPhotoUri)
+                val processed = PhotoImageProcessor.processAndSaveFromUri(context, cleanId, pendingPhotoUri, photoStorageDir())
                     ?: return@withContext UpdateEmployeeResult.ValidationError("Could not load selected photo. Existing photo was preserved.")
-                newlyCopiedPhotoFile = File(copied)
-                copied
+                newlyCreatedFile = processed.file
+                val isSameAsSynced = original.photoHash == processed.sha256Hex &&
+                    original.photoSyncStatus == PhotoSyncStatus.SYNCED &&
+                    !original.remotePhotoUrl.isNullOrBlank()
+                finalPhotoPath = processed.file.absolutePath
+                finalPhotoHash = processed.sha256Hex
+                finalPhotoUpdatedAt = now
+                if (!isSameAsSynced) {
+                    finalRemoteUrl = null
+                    finalSyncStatus = PhotoSyncStatus.PENDING_UPLOAD
+                    syncItem = PendingPhotoSyncEntity(
+                        employeeId = cleanId,
+                        localFilePath = processed.file.absolutePath,
+                        photoHash = processed.sha256Hex,
+                        storageObjectPath = SupabaseConfig.buildObjectPath(cleanId, processed.sha256Hex),
+                        action = PhotoSyncAction.UPLOAD,
+                        enqueuedAt = now
+                    )
+                }
             }
-            removeExistingPhoto -> null
-            else -> oldPhotoPath?.takeIf { File(it).exists() }
+            removeExistingPhoto -> {
+                val oldStoragePath = if (!original.photoHash.isNullOrBlank()) {
+                    SupabaseConfig.buildObjectPath(cleanId, original.photoHash)
+                } else ""
+                finalPhotoPath = null
+                finalPhotoHash = null
+                finalRemoteUrl = null
+                finalSyncStatus = PhotoSyncStatus.NONE
+                finalPhotoUpdatedAt = now
+                if (oldPhotoPath != null || !original.remotePhotoUrl.isNullOrBlank()) {
+                    syncItem = PendingPhotoSyncEntity(
+                        employeeId = cleanId,
+                        localFilePath = "",
+                        photoHash = "",
+                        storageObjectPath = oldStoragePath,
+                        action = PhotoSyncAction.REMOVE,
+                        enqueuedAt = now
+                    )
+                }
+            }
         }
 
-        val now = System.currentTimeMillis()
         val statusChanged = updated.status != original.status
         val effectiveLeavingDate = if (updated.status == EmploymentStatus.ACTIVE) {
             null
@@ -187,6 +283,10 @@ class EmployeeRepository(
             designation = cleanDesignation,
             department = updated.department.trim(),
             photoPath = finalPhotoPath,
+            photoHash = finalPhotoHash,
+            remotePhotoUrl = finalRemoteUrl,
+            photoSyncStatus = finalSyncStatus,
+            photoUpdatedAt = finalPhotoUpdatedAt,
             joiningDate = updated.joiningDate.trim(),
             contactNumber = updated.contactNumber.trim(),
             remarks = updated.remarks.trim(),
@@ -216,14 +316,19 @@ class EmployeeRepository(
             employeeDao.saveEditedEmployeeAtomic(
                 originalEmployeeId = original.employeeId,
                 updatedEmployee = prepared,
-                statusHistoryEntry = historyEntry
+                statusHistoryEntry = historyEntry,
+                pendingPhotoSync = syncItem
             )
-            if (oldPhotoPath != null && oldPhotoPath != finalPhotoPath) {
+            if (oldPhotoPath != null && oldPhotoPath != finalPhotoPath && !isFileReferencedByAnyEmployee(oldPhotoPath)) {
                 runCatching { File(oldPhotoPath).delete() }
             }
             UpdateEmployeeResult.Success(cleanId)
         } catch (t: Throwable) {
-            newlyCopiedPhotoFile?.let { runCatching { it.delete() } }
+            newlyCreatedFile?.let { file ->
+                if (!isFileReferencedByAnyEmployee(file.absolutePath)) {
+                    runCatching { file.delete() }
+                }
+            }
             UpdateEmployeeResult.ValidationError(t.message ?: "Failed to update employee.")
         }
     }
@@ -281,7 +386,9 @@ class EmployeeRepository(
         val existing = employeeDao.getEmployeeById(employeeId)
         employeeDao.deleteEmployeeWithHistory(employeeId)
         existing?.photoPath?.let { path ->
-            runCatching { File(path).delete() }
+            if (!isFileReferencedByAnyEmployee(path)) {
+                runCatching { File(path).delete() }
+            }
         }
     }
 
@@ -292,31 +399,219 @@ class EmployeeRepository(
     }
 
     suspend fun updateEmployeePhoto(employee: EmployeeEntity, sourceUri: Uri): String? = withContext(Dispatchers.IO) {
-        val newPath = copyUriToPhotoFile(employee.employeeId, sourceUri) ?: return@withContext null
-        val newFile = File(newPath)
+        val processed = PhotoImageProcessor.processAndSaveFromUri(context, employee.employeeId, sourceUri, photoStorageDir())
+            ?: return@withContext null
         val oldPath = employee.photoPath
-        try {
-            employeeDao.updateEmployee(
-                employee.copy(photoPath = newPath, updatedAt = System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val isIdenticalSynced = employee.photoHash == processed.sha256Hex &&
+            employee.photoSyncStatus == PhotoSyncStatus.SYNCED &&
+            !employee.remotePhotoUrl.isNullOrBlank()
+
+        val syncItem = if (isIdenticalSynced) {
+            null
+        } else {
+            PendingPhotoSyncEntity(
+                employeeId = employee.employeeId,
+                localFilePath = processed.file.absolutePath,
+                photoHash = processed.sha256Hex,
+                storageObjectPath = SupabaseConfig.buildObjectPath(employee.employeeId, processed.sha256Hex),
+                action = PhotoSyncAction.UPLOAD,
+                enqueuedAt = now
             )
-            if (oldPath != null && oldPath != newPath) {
+        }
+
+        try {
+            employeeDao.applyPhotoMetadataAndEnqueueSync(
+                employeeId = employee.employeeId,
+                photoPath = processed.file.absolutePath,
+                photoHash = processed.sha256Hex,
+                remotePhotoUrl = if (isIdenticalSynced) employee.remotePhotoUrl else null,
+                photoSyncStatus = if (isIdenticalSynced) PhotoSyncStatus.SYNCED else PhotoSyncStatus.PENDING_UPLOAD,
+                photoUpdatedAt = now,
+                updatedAt = now,
+                pendingPhotoSync = syncItem
+            )
+            if (oldPath != null && oldPath != processed.file.absolutePath && !isFileReferencedByAnyEmployee(oldPath)) {
                 runCatching { File(oldPath).delete() }
             }
-            newPath
+            processed.file.absolutePath
         } catch (_: Throwable) {
-            runCatching { newFile.delete() }
+            if (!isFileReferencedByAnyEmployee(processed.file.absolutePath)) {
+                runCatching { processed.file.delete() }
+            }
             null
         }
     }
 
     suspend fun removeEmployeePhoto(employee: EmployeeEntity) = withContext(Dispatchers.IO) {
         val oldPath = employee.photoPath
-        employeeDao.updateEmployee(
-            employee.copy(photoPath = null, updatedAt = System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val oldStoragePath = if (!employee.photoHash.isNullOrBlank()) {
+            SupabaseConfig.buildObjectPath(employee.employeeId, employee.photoHash)
+        } else ""
+        val syncItem = if (oldPath != null || !employee.remotePhotoUrl.isNullOrBlank()) {
+            PendingPhotoSyncEntity(
+                employeeId = employee.employeeId,
+                localFilePath = "",
+                photoHash = "",
+                storageObjectPath = oldStoragePath,
+                action = PhotoSyncAction.REMOVE,
+                enqueuedAt = now
+            )
+        } else null
+
+        employeeDao.applyPhotoMetadataAndEnqueueSync(
+            employeeId = employee.employeeId,
+            photoPath = null,
+            photoHash = null,
+            remotePhotoUrl = null,
+            photoSyncStatus = PhotoSyncStatus.NONE,
+            photoUpdatedAt = now,
+            updatedAt = now,
+            pendingPhotoSync = syncItem
         )
         oldPath?.let { path ->
-            runCatching { File(path).delete() }
+            if (!isFileReferencedByAnyEmployee(path)) {
+                runCatching { File(path).delete() }
+            }
         }
+    }
+
+    suspend fun buildBulkPhotoImportPreview(files: List<SelectedPhotoFile>): BulkPhotoPreview =
+        withContext(Dispatchers.IO) {
+            val employees = employeeDao.getAllEmployeesOnce()
+            BulkPhotoMatcher.classifySelection(files, employees) { path -> File(path).exists() }
+        }
+
+    /**
+     * Compresses, deduplicates, stores locally, updates ONLY photo columns in Room,
+     * and enqueues pending Supabase sync items without ever modifying other employee data.
+     */
+    suspend fun applyBulkPhotoImport(
+        preview: BulkPhotoPreview,
+        allowOverwriteExisting: Boolean,
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
+    ): BulkPhotoImportResult = withContext(Dispatchers.IO) {
+        val targets = if (allowOverwriteExisting) {
+            preview.matched
+        } else {
+            preview.matched.filter { !it.hasExistingPhoto }
+        }
+        val skippedExisting = preview.matched.size - targets.size
+
+        if (targets.isEmpty()) {
+            return@withContext BulkPhotoImportResult(
+                importedCount = 0,
+                skippedExistingCount = skippedExisting,
+                skippedIdenticalCount = 0,
+                failedDecodeCount = 0,
+                queuedSyncCount = 0
+            )
+        }
+
+        val photoDir = photoStorageDir()
+        val updates = mutableListOf<BulkPhotoUpdateTuple>()
+        val syncItems = mutableListOf<PendingPhotoSyncEntity>()
+        val oldPathsToClean = mutableListOf<String>()
+        val newlySavedFiles = mutableListOf<File>()
+
+        var skippedIdentical = 0
+        var failedDecode = 0
+
+        targets.forEachIndexed { index, candidate ->
+            onProgress(index + 1, targets.size)
+            val latestEmp = employeeDao.getEmployeeById(candidate.employee.employeeId) ?: return@forEachIndexed
+            val uri = runCatching { Uri.parse(candidate.file.uriString) }.getOrNull()
+            if (uri == null) {
+                failedDecode++
+                return@forEachIndexed
+            }
+
+            val processed = PhotoImageProcessor.processAndSaveFromUri(
+                context = context,
+                employeeId = latestEmp.employeeId,
+                sourceUri = uri,
+                photoDir = photoDir
+            )
+            if (processed == null) {
+                failedDecode++
+                return@forEachIndexed
+            }
+            newlySavedFiles.add(processed.file)
+
+            val localFileExists = !latestEmp.photoPath.isNullOrBlank() && File(latestEmp.photoPath).exists()
+            val identicalLocalAndSynced = localFileExists &&
+                latestEmp.photoHash == processed.sha256Hex &&
+                latestEmp.photoSyncStatus == PhotoSyncStatus.SYNCED &&
+                !latestEmp.remotePhotoUrl.isNullOrBlank()
+
+            if (identicalLocalAndSynced) {
+                skippedIdentical++
+                return@forEachIndexed
+            }
+
+            val now = System.currentTimeMillis()
+            val objectPath = SupabaseConfig.buildObjectPath(latestEmp.employeeId, processed.sha256Hex)
+            updates.add(
+                BulkPhotoUpdateTuple(
+                    employeeId = latestEmp.employeeId,
+                    photoPath = processed.file.absolutePath,
+                    photoHash = processed.sha256Hex,
+                    remotePhotoUrl = if (latestEmp.photoHash == processed.sha256Hex) latestEmp.remotePhotoUrl else null,
+                    photoSyncStatus = PhotoSyncStatus.PENDING_UPLOAD,
+                    photoUpdatedAt = now,
+                    updatedAt = now
+                )
+            )
+            syncItems.add(
+                PendingPhotoSyncEntity(
+                    employeeId = latestEmp.employeeId,
+                    localFilePath = processed.file.absolutePath,
+                    photoHash = processed.sha256Hex,
+                    storageObjectPath = objectPath,
+                    action = PhotoSyncAction.UPLOAD,
+                    enqueuedAt = now
+                )
+            )
+            latestEmp.photoPath?.let { oldPath ->
+                if (oldPath != processed.file.absolutePath) {
+                    oldPathsToClean.add(oldPath)
+                }
+            }
+        }
+
+        try {
+            if (updates.isNotEmpty()) {
+                employeeDao.applyBulkPhotoUpdatesAtomic(updates, syncItems)
+            }
+            oldPathsToClean.forEach { oldPath ->
+                if (!isFileReferencedByAnyEmployee(oldPath)) {
+                    runCatching { File(oldPath).delete() }
+                }
+            }
+            BulkPhotoImportResult(
+                importedCount = updates.size,
+                skippedExistingCount = skippedExisting,
+                skippedIdenticalCount = skippedIdentical,
+                failedDecodeCount = failedDecode,
+                queuedSyncCount = syncItems.size
+            )
+        } catch (t: Throwable) {
+            newlySavedFiles.forEach { file ->
+                if (!isFileReferencedByAnyEmployee(file.absolutePath)) {
+                    runCatching { file.delete() }
+                }
+            }
+            throw t
+        }
+    }
+
+    suspend fun syncPendingPhotos(): PhotoSyncSummary = withContext(Dispatchers.IO) {
+        photoSyncEngine.syncPendingPhotos()
+    }
+
+    suspend fun recoverPhotosFromSupabase(): CloudRecoverySummary = withContext(Dispatchers.IO) {
+        photoSyncEngine.recoverPhotosFromSupabase()
     }
 
     suspend fun exportJsonString(): String = withContext(Dispatchers.IO) {
@@ -364,7 +659,6 @@ class EmployeeRepository(
         stagedPhotoFiles: Map<String, File> = emptyMap(),
         replaceExistingDatabase: Boolean
     ): ImportExecutionResult = withContext(Dispatchers.IO) {
-        // 1. Validate complete dataset BEFORE touching any existing database or photos
         val validation = EmployeeValidator.validateImportBatch(candidates)
         if (validation.validEmployees.isEmpty()) {
             val reason = validation.errors.firstOrNull()
@@ -386,8 +680,11 @@ class EmployeeRepository(
                         photoDir = photoDir,
                         newlyCreatedTracker = newlyCreatedPhotoFiles
                     )
+                    val computedHash = if (promotedPath != null) {
+                        emp.photoHash ?: PhotoImageProcessor.sha256Hex(File(promotedPath))
+                    } else null
                     if (promotedPath != null) restoredPhotos++
-                    emp.copy(photoPath = promotedPath)
+                    emp.copy(photoPath = promotedPath, photoHash = computedHash)
                 }
 
                 val validIds = preparedEmployees.map { it.employeeId.lowercase(Locale.ROOT) }.toSet()
@@ -395,10 +692,7 @@ class EmployeeRepository(
                     validIds.contains(it.employeeId.trim().lowercase(Locale.ROOT))
                 }
 
-                // 2. Atomic Room @Transaction: deletes + inserts all or rolls back cleanly on any failure
                 employeeDao.replaceAllAtomic(preparedEmployees, validHistory)
-
-                // 3. Only after DB transaction commits, remove unreferenced old photo files
                 pruneOrphanPhotoFilesInternal(preparedEmployees.mapNotNull { it.photoPath }.toSet())
 
                 ImportExecutionResult.Success(
@@ -432,8 +726,11 @@ class EmployeeRepository(
                         photoDir = photoDir,
                         newlyCreatedTracker = newlyCreatedPhotoFiles
                     )
+                    val computedHash = if (promotedPath != null) {
+                        emp.photoHash ?: PhotoImageProcessor.sha256Hex(File(promotedPath))
+                    } else null
                     if (promotedPath != null) restoredPhotos++
-                    toInsert.add(emp.copy(photoPath = promotedPath))
+                    toInsert.add(emp.copy(photoPath = promotedPath, photoHash = computedHash))
                 }
 
                 val insertedKeys = toInsert.map { it.employeeId.lowercase(Locale.ROOT) }.toSet()
@@ -456,8 +753,11 @@ class EmployeeRepository(
                 )
             }
         } catch (t: Throwable) {
-            // Rollback any newly created photo files if Room transaction failed
-            newlyCreatedPhotoFiles.forEach { runCatching { it.delete() } }
+            newlyCreatedPhotoFiles.forEach { file ->
+                if (!isFileReferencedByAnyEmployee(file.absolutePath)) {
+                    runCatching { file.delete() }
+                }
+            }
             ImportExecutionResult.Failure("Import aborted safely without modifying database: ${t.message}")
         }
     }
@@ -467,6 +767,10 @@ class EmployeeRepository(
             .mapNotNull { it.photoPath }
             .toSet()
         pruneOrphanPhotoFilesInternal(activePaths)
+    }
+
+    private suspend fun isFileReferencedByAnyEmployee(path: String): Boolean {
+        return employeeDao.getAllEmployeesOnce().any { it.photoPath == path }
     }
 
     private fun pruneOrphanPhotoFilesInternal(referencedPaths: Set<String>): Int {
@@ -498,28 +802,6 @@ class EmployeeRepository(
             return dest.absolutePath
         }
         return emp.photoPath?.takeIf { File(it).exists() }
-    }
-
-    private fun copyUriToPhotoFile(employeeId: String, sourceUri: Uri): String? {
-        return runCatching {
-            val photoDir = photoStorageDir()
-            val safeId = employeeId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-            val destFile = File(photoDir, "emp_${safeId}_${System.currentTimeMillis()}.jpg")
-
-            val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                FileOutputStream(destFile).use { output ->
-                    input.copyTo(output)
-                }
-                true
-            } ?: false
-
-            if (!copied || destFile.length() == 0L) {
-                runCatching { destFile.delete() }
-                null
-            } else {
-                destFile.absolutePath
-            }
-        }.getOrNull()
     }
 
     private fun todayIso(): String =

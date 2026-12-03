@@ -64,6 +64,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.ui.components.BulkPhotoImportDialog
+import com.example.ui.components.BulkPhotoSourceChooserDialog
 import com.example.ui.components.EmployeeFormDialog
 import com.example.ui.components.ImportPreviewDialog
 import com.example.ui.components.PasteRosterDialog
@@ -73,6 +75,7 @@ import com.example.ui.screens.EmployeeProfileScreen
 import com.example.ui.screens.FormerEmployeesScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.SabTheme
+import com.example.ui.viewmodel.BulkPhotoImportUiState
 import com.example.ui.viewmodel.DirectoryViewModel
 import com.example.ui.viewmodel.ImportSourceFormat
 import com.example.ui.viewmodel.UiFeedbackEvent
@@ -108,12 +111,14 @@ fun SabAppRoot(
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val importPreview by viewModel.importPreviewState.collectAsStateWithLifecycle()
+    val bulkPhotoState by viewModel.bulkPhotoImportState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showEmployeeForm by remember { mutableStateOf(false) }
     var editingEmployee by remember { mutableStateOf<EmployeeEntity?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
     var showPasteRosterDialog by remember { mutableStateOf(false) }
+    var showBulkPhotoSourceChooser by remember { mutableStateOf(false) }
 
     val dateStamp = remember {
         SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
@@ -142,6 +147,20 @@ fun SabAppRoot(
     val csvImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.prepareImportFromUri(it, ImportSourceFormat.CSV) } }
+
+    val bulkMultiPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.prepareBulkPhotoImportFromUris(uris)
+        }
+    }
+
+    val bulkFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        treeUri?.let { viewModel.prepareBulkPhotoImportFromFolder(it) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -377,6 +396,9 @@ fun SabAppRoot(
                                 onLockManagementMode = { viewModel.setManagementMode(false) },
                                 onBackupReminderDaysChange = viewModel::setBackupReminderDays,
                                 onAddEmployeeClick = ::openAddDialog,
+                                onBulkImportPhotosClick = { showBulkPhotoSourceChooser = true },
+                                onSyncPhotosClick = viewModel::syncPendingPhotosNow,
+                                onRecoverPhotosClick = viewModel::recoverPhotosFromSupabase,
                                 onExportZipClick = {
                                     zipExportLauncher.launch("sab_electroplaters_backup_$dateStamp.zip")
                                 },
@@ -502,6 +524,28 @@ fun SabAppRoot(
             onMergeSkipDuplicates = { viewModel.confirmImport(replaceExistingDatabase = false) },
             onReplaceAll = { viewModel.confirmImport(replaceExistingDatabase = true) },
             onDismiss = viewModel::dismissImportPreview
+        )
+    }
+
+    if (showBulkPhotoSourceChooser) {
+        BulkPhotoSourceChooserDialog(
+            onPickMultipleImages = {
+                showBulkPhotoSourceChooser = false
+                bulkMultiPhotoLauncher.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
+            },
+            onPickFolder = {
+                showBulkPhotoSourceChooser = false
+                bulkFolderLauncher.launch(null)
+            },
+            onDismiss = { showBulkPhotoSourceChooser = false }
+        )
+    }
+
+    if (bulkPhotoState !is BulkPhotoImportUiState.Idle) {
+        BulkPhotoImportDialog(
+            state = bulkPhotoState,
+            onConfirmImport = viewModel::confirmBulkPhotoImport,
+            onDismiss = viewModel::dismissBulkPhotoImport
         )
     }
 }

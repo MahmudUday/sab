@@ -61,6 +61,8 @@ jobs:
             --tests "com.example.InitialEmployeeSeedTest" \
             --tests "com.example.BackupSerializerTest" \
             --tests "com.example.EmployeeValidatorTest" \
+            --tests "com.example.BulkPhotoMatcherTest" \
+            --tests "com.example.PhotoSyncLogicTest" \
             --tests "com.example.ExampleUnitTest" \
             -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
