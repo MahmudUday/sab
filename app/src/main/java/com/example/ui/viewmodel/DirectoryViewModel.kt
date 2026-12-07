@@ -36,6 +36,7 @@ import com.example.data.repository.PhotoSyncSummary
 import com.example.data.repository.SearchMatcher
 import com.example.data.repository.SelectedPhotoFile
 import com.example.data.repository.UpdateEmployeeResult
+import com.example.data.repository.VerifiedRosterSyncReport
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -134,6 +135,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _bulkPhotoImportState = MutableStateFlow<BulkPhotoImportUiState>(BulkPhotoImportUiState.Idle)
     val bulkPhotoImportState: StateFlow<BulkPhotoImportUiState> = _bulkPhotoImportState.asStateFlow()
 
+    private val _verifiedSyncReport = MutableStateFlow<VerifiedRosterSyncReport?>(null)
+    val verifiedSyncReport: StateFlow<VerifiedRosterSyncReport?> = _verifiedSyncReport.asStateFlow()
+
     private val _isPhotoSyncRunning = MutableStateFlow(false)
 
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
@@ -199,12 +203,28 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         viewModelScope.launch {
             val prefs = settingsStore.preferencesFlow.first()
-            if (!prefs.hasSeededInitialRoster) {
-                repository.importEmployees(
-                    candidates = InitialEmployeeSeed.createInitialEntities(),
-                    replaceExistingDatabase = false
-                )
-                settingsStore.setInitialRosterSeeded(true)
+            if (!prefs.hasSeededInitialRoster || !prefs.hasVerifiedExcelSyncV2) {
+                val report = repository.syncVerifiedExcelRoster(overwriteConflicts = false)
+                _verifiedSyncReport.value = report
+                if (report.failedCount == 0) {
+                    settingsStore.setInitialRosterSeeded(true)
+                    settingsStore.setVerifiedExcelSyncV2Done(true)
+                }
+                if (report.conflictCount > 0 || report.failedCount > 0) {
+                    _events.emit(
+                        UiFeedbackEvent.ShowSnackbar(
+                            "Roster sync: ${report.updatedCount} updated, ${report.newlyAddedCount} added, ${report.conflictCount} conflict(s) flagged"
+                        )
+                    )
+                } else if (report.updatedCount > 0 || report.newlyAddedCount > 0) {
+                    _events.emit(
+                        UiFeedbackEvent.ShowSnackbar(
+                            "Verified roster synced: ${report.updatedCount} updated, ${report.newlyAddedCount} added"
+                        )
+                    )
+                }
+            } else {
+                _verifiedSyncReport.value = repository.loadLastVerifiedRosterReport()
             }
             repository.pruneOrphanPhotoFiles()
             if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
@@ -1013,6 +1033,42 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Recovery failed: ${t.message}"))
             } finally {
                 _isPhotoSyncRunning.value = false
+            }
+        }
+    }
+
+    fun reRunVerifiedExcelSync(overwriteConflicts: Boolean) {
+        viewModelScope.launch {
+            val report = repository.syncVerifiedExcelRoster(overwriteConflicts = overwriteConflicts)
+            _verifiedSyncReport.value = report
+            if (report.failedCount == 0) {
+                settingsStore.setInitialRosterSeeded(true)
+                settingsStore.setVerifiedExcelSyncV2Done(true)
+            }
+            val msg = if (report.failedCount > 0) {
+                report.failed.first().reason
+            } else {
+                "Verified sync complete: ${report.updatedCount} updated, ${report.newlyAddedCount} added, ${report.conflictCount} conflicts"
+            }
+            _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
+        }
+    }
+
+    fun exportPreSyncBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = repository.getLatestPreSyncBackupFile()
+                        ?: error("No pre-update ZIP backup file found.")
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                        file.inputStream().use { input -> input.copyTo(out) }
+                    } ?: error("Failed to open output stream")
+                }
+            }
+            if (result.isSuccess) {
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Pre-update ZIP backup saved"))
+            } else {
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Could not save backup: ${result.exceptionOrNull()?.message}"))
             }
         }
     }

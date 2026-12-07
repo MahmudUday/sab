@@ -71,6 +71,7 @@ import com.example.ui.components.BulkPhotoSourceChooserDialog
 import com.example.ui.components.EmployeeFormDialog
 import com.example.ui.components.ImportPreviewDialog
 import com.example.ui.components.PasteRosterDialog
+import com.example.ui.components.VerifiedRosterSyncDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DirectoryScreen
 import com.example.ui.screens.EmployeeProfileScreen
@@ -114,6 +115,7 @@ fun SabAppRoot(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val importPreview by viewModel.importPreviewState.collectAsStateWithLifecycle()
     val bulkPhotoState by viewModel.bulkPhotoImportState.collectAsStateWithLifecycle()
+    val verifiedSyncReport by viewModel.verifiedSyncReport.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -122,6 +124,7 @@ fun SabAppRoot(
     var formError by remember { mutableStateOf<String?>(null) }
     var showPasteRosterDialog by remember { mutableStateOf(false) }
     var showBulkPhotoSourceChooser by remember { mutableStateOf(false) }
+    var showVerifiedSyncReportDialog by remember { mutableStateOf(false) }
 
     val dateStamp = remember {
         SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
@@ -130,6 +133,10 @@ fun SabAppRoot(
     val zipExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri -> uri?.let { viewModel.exportZipToUri(it) } }
+
+    val preSyncBackupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri -> uri?.let { viewModel.exportPreSyncBackupToUri(it) } }
 
     val zipImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -416,6 +423,7 @@ fun SabAppRoot(
                                 onBackupReminderDaysChange = viewModel::setBackupReminderDays,
                                 onAddEmployeeClick = ::openAddDialog,
                                 onBulkImportPhotosClick = { showBulkPhotoSourceChooser = true },
+                                onOpenVerifiedSyncReportClick = { showVerifiedSyncReportDialog = true },
                                 onSyncPhotosClick = viewModel::syncPendingPhotosNow,
                                 onRecoverPhotosClick = viewModel::recoverPhotosFromSupabase,
                                 onExportZipClick = {
@@ -566,6 +574,19 @@ fun SabAppRoot(
             onConfirmImport = viewModel::confirmBulkPhotoImport,
             onRetryFailed = viewModel::retryFailedBulkPhotoImport,
             onDismiss = viewModel::dismissBulkPhotoImport
+        )
+    }
+
+    if (showVerifiedSyncReportDialog) {
+        VerifiedRosterSyncDialog(
+            report = verifiedSyncReport,
+            onReRunSync = { overwrite -> viewModel.reRunVerifiedExcelSync(overwrite) },
+            onExportPreSyncBackup = {
+                val suggestedName = verifiedSyncReport?.backupFileName
+                    ?: "sab_pre_excel_update_$dateStamp.zip"
+                preSyncBackupExportLauncher.launch(suggestedName)
+            },
+            onDismiss = { showVerifiedSyncReportDialog = false }
         )
     }
 }

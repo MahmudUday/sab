@@ -179,7 +179,7 @@ fun DirectoryScreen(
                             singleLine = true,
                             visualTransformation = VisualTransformation.None,
                             interactionSource = searchInteractionSource,
-                            placeholder = { Text("Search ID, name, designation, or dept...") },
+                            placeholder = { Text("Search ID, name, phone, designation...") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.Search,

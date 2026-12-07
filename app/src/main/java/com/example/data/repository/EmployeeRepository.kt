@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import com.example.data.local.BulkPhotoUpdateTuple
 import com.example.data.local.EmployeeDao
+import com.example.data.local.InitialEmployeeSeed
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.data.model.PendingPhotoSyncEntity
@@ -730,6 +731,152 @@ class EmployeeRepository(
 
     suspend fun recoverPhotosFromSupabase(): CloudRecoverySummary = withContext(Dispatchers.IO) {
         photoSyncEngine.recoverPhotosFromSupabase()
+    }
+
+    private fun backupStorageDir(): File {
+        return File(context.filesDir, "backups").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    private fun latestReportFile(): File = File(backupStorageDir(), "verified_roster_sync_report.json")
+
+    suspend fun loadLastVerifiedRosterReport(): VerifiedRosterSyncReport? = withContext(Dispatchers.IO) {
+        val file = latestReportFile()
+        if (!file.exists()) return@withContext null
+        runCatching { file.readText(Charsets.UTF_8) }
+            .getOrNull()
+            ?.let { VerifiedRosterSyncReport.fromJsonString(it) }
+    }
+
+    /**
+     * Takes a complete pre-update ZIP backup (JSON + status history + all photos),
+     * validates all 56 Excel records first, then executes an atomic Room transaction
+     * matching strictly by Employee ID without overwriting existing photos or conflicts.
+     */
+    suspend fun syncVerifiedExcelRoster(
+        overwriteConflicts: Boolean = false
+    ): VerifiedRosterSyncReport = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val existingEmployees = employeeDao.getAllEmployeesOnce()
+        val existingHistory = employeeDao.getAllStatusHistoryOnce()
+
+        val plan = VerifiedRosterSyncEngine.buildSyncPlan(
+            verifiedRecords = InitialEmployeeSeed.verifiedRecords,
+            existingEmployees = existingEmployees,
+            overwriteConflicts = overwriteConflicts,
+            nowTimestamp = now
+        )
+
+        if (plan.isValidationFailed) {
+            val failedReport = VerifiedRosterSyncReport(
+                executedAt = now,
+                backupFileName = null,
+                sourceRecordCount = plan.sourceRecordCount,
+                updatedIds = emptyList(),
+                newlyAddedIds = emptyList(),
+                unchangedIds = emptyList(),
+                conflicts = plan.conflicts,
+                unmatchedExisting = plan.unmatchedExisting,
+                failed = plan.failed,
+                warnings = plan.warnings,
+                totalRecordsInDatabase = existingEmployees.size
+            )
+            runCatching { latestReportFile().writeText(failedReport.toJsonString(), Charsets.UTF_8) }
+            return@withContext failedReport
+        }
+
+        var backupFileName: String? = null
+        if (existingEmployees.isNotEmpty() && plan.hasChanges) {
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(now))
+            val backupFile = File(backupStorageDir(), "pre_excel_update_$stamp.zip")
+            try {
+                backupFile.outputStream().use { out ->
+                    BackupZipArchive.writeZipBackup(out, existingEmployees, existingHistory)
+                }
+                if (!backupFile.exists() || backupFile.length() <= 0L) {
+                    error("Pre-update ZIP backup was empty.")
+                }
+                backupFileName = backupFile.name
+            } catch (t: Throwable) {
+                runCatching { backupFile.delete() }
+                val backupFailedReport = VerifiedRosterSyncReport(
+                    executedAt = now,
+                    backupFileName = null,
+                    sourceRecordCount = plan.sourceRecordCount,
+                    updatedIds = emptyList(),
+                    newlyAddedIds = emptyList(),
+                    unchangedIds = emptyList(),
+                    conflicts = plan.conflicts,
+                    unmatchedExisting = plan.unmatchedExisting,
+                    failed = listOf(
+                        FailedRosterRecord(
+                            employeeId = "BACKUP",
+                            fullName = "Pre-Update Backup",
+                            reason = "Aborted safely before DB changes: ${t.message ?: "Backup failed"}"
+                        )
+                    ),
+                    warnings = plan.warnings,
+                    totalRecordsInDatabase = existingEmployees.size
+                )
+                runCatching { latestReportFile().writeText(backupFailedReport.toJsonString(), Charsets.UTF_8) }
+                return@withContext backupFailedReport
+            }
+        }
+
+        try {
+            if (plan.hasChanges) {
+                employeeDao.applyVerifiedRosterSyncAtomic(
+                    toInsert = plan.toInsert,
+                    toUpdate = plan.toUpdate,
+                    historyEntries = plan.historyToInsert
+                )
+            }
+            val finalCount = employeeDao.getAllEmployeesOnce().size
+            val report = VerifiedRosterSyncReport(
+                executedAt = now,
+                backupFileName = backupFileName,
+                sourceRecordCount = plan.sourceRecordCount,
+                updatedIds = plan.updatedIds,
+                newlyAddedIds = plan.newlyAddedIds,
+                unchangedIds = plan.unchangedIds,
+                conflicts = plan.conflicts,
+                unmatchedExisting = plan.unmatchedExisting,
+                failed = emptyList(),
+                warnings = plan.warnings,
+                totalRecordsInDatabase = finalCount
+            )
+            runCatching { latestReportFile().writeText(report.toJsonString(), Charsets.UTF_8) }
+            report
+        } catch (t: Throwable) {
+            val failedReport = VerifiedRosterSyncReport(
+                executedAt = now,
+                backupFileName = backupFileName,
+                sourceRecordCount = plan.sourceRecordCount,
+                updatedIds = emptyList(),
+                newlyAddedIds = emptyList(),
+                unchangedIds = emptyList(),
+                conflicts = plan.conflicts,
+                unmatchedExisting = plan.unmatchedExisting,
+                failed = listOf(
+                    FailedRosterRecord(
+                        employeeId = "TRANSACTION",
+                        fullName = "Database Transaction",
+                        reason = "Rolled back cleanly without data loss: ${t.message ?: "Unknown error"}"
+                    )
+                ),
+                warnings = plan.warnings,
+                totalRecordsInDatabase = existingEmployees.size
+            )
+            runCatching { latestReportFile().writeText(failedReport.toJsonString(), Charsets.UTF_8) }
+            failedReport
+        }
+    }
+
+    suspend fun getLatestPreSyncBackupFile(): File? = withContext(Dispatchers.IO) {
+        backupStorageDir().listFiles()
+            ?.filter { it.isFile && it.name.startsWith("pre_excel_update_") && it.name.endsWith(".zip") }
+            ?.maxByOrNull { it.lastModified() }
     }
 
     suspend fun exportJsonString(): String = withContext(Dispatchers.IO) {

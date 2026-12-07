@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RestorePage
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TableView
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
@@ -80,6 +81,7 @@ fun SettingsScreen(
     onBackupReminderDaysChange: (Int) -> Unit,
     onAddEmployeeClick: () -> Unit,
     onBulkImportPhotosClick: () -> Unit,
+    onOpenVerifiedSyncReportClick: () -> Unit,
     onSyncPhotosClick: () -> Unit,
     onRecoverPhotosClick: () -> Unit,
     onExportZipClick: () -> Unit,
@@ -288,6 +290,19 @@ fun SettingsScreen(
                                     Icon(Icons.Outlined.ContentPasteGo, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Paste CSV / JSON Employee Roster")
+                                }
+
+                                OutlinedButton(
+                                    onClick = onOpenVerifiedSyncReportClick,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_verified_sync_report_button")
+                                ) {
+                                    Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Verified Excel Roster Report")
                                 }
                             }
                         }

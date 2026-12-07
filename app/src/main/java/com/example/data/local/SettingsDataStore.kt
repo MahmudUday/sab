@@ -20,6 +20,7 @@ data class AppPreferences(
     val backupReminderDays: Int = 7,
     val isManagementModeEnabled: Boolean = false,
     val hasSeededInitialRoster: Boolean = false,
+    val hasVerifiedExcelSyncV2: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK
 )
 
@@ -29,6 +30,7 @@ class SettingsDataStore(private val context: Context) {
         val BACKUP_REMINDER_DAYS = intPreferencesKey("backup_reminder_days")
         val MANAGEMENT_MODE = booleanPreferencesKey("management_mode_enabled")
         val INITIAL_ROSTER_SEEDED = booleanPreferencesKey("initial_roster_seeded_v1")
+        val VERIFIED_EXCEL_ROSTER_SYNC_V2_DONE = booleanPreferencesKey("verified_excel_roster_sync_v2_done")
         val THEME_MODE = stringPreferencesKey("theme_mode")
     }
 
@@ -38,6 +40,7 @@ class SettingsDataStore(private val context: Context) {
             backupReminderDays = prefs[Keys.BACKUP_REMINDER_DAYS] ?: 7,
             isManagementModeEnabled = prefs[Keys.MANAGEMENT_MODE] ?: false,
             hasSeededInitialRoster = prefs[Keys.INITIAL_ROSTER_SEEDED] ?: false,
+            hasVerifiedExcelSyncV2 = prefs[Keys.VERIFIED_EXCEL_ROSTER_SYNC_V2_DONE] ?: false,
             themeMode = ThemeMode.fromString(prefs[Keys.THEME_MODE])
         )
     }
@@ -63,6 +66,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setInitialRosterSeeded(seeded: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.INITIAL_ROSTER_SEEDED] = seeded
+        }
+    }
+
+    suspend fun setVerifiedExcelSyncV2Done(done: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.VERIFIED_EXCEL_ROSTER_SYNC_V2_DONE] = done
         }
     }
 

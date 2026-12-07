@@ -457,6 +457,27 @@ class PhotoSyncLogicTest {
             }
         }
 
+        override suspend fun updateVerifiedRosterFieldsOnly(
+            employeeId: String,
+            fullName: String,
+            designation: String,
+            contactNumber: String,
+            joiningDate: String,
+            updatedAt: Long
+        ) {
+            employees.value = employees.value.map {
+                if (it.employeeId == employeeId) {
+                    it.copy(
+                        fullName = fullName,
+                        designation = designation,
+                        contactNumber = contactNumber,
+                        joiningDate = joiningDate,
+                        updatedAt = updatedAt
+                    )
+                } else it
+            }
+        }
+
         override suspend fun deleteEmployeeById(employeeId: String) {
             employees.value = employees.value.filterNot { it.employeeId == employeeId }
         }

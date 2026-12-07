@@ -272,6 +272,50 @@ interface EmployeeDao {
         deleteEmployeeById(employeeId)
     }
 
+    @Query(
+        """
+        UPDATE employees
+        SET fullName = :fullName,
+            designation = :designation,
+            contactNumber = :contactNumber,
+            joiningDate = :joiningDate,
+            updatedAt = :updatedAt
+        WHERE employeeId = :employeeId
+        """
+    )
+    suspend fun updateVerifiedRosterFieldsOnly(
+        employeeId: String,
+        fullName: String,
+        designation: String,
+        contactNumber: String,
+        joiningDate: String,
+        updatedAt: Long
+    )
+
+    @Transaction
+    suspend fun applyVerifiedRosterSyncAtomic(
+        toInsert: List<EmployeeEntity>,
+        toUpdate: List<com.example.data.repository.VerifiedFieldUpdate>,
+        historyEntries: List<StatusHistoryEntity>
+    ) {
+        if (toInsert.isNotEmpty()) {
+            insertEmployeesAbort(toInsert)
+        }
+        toUpdate.forEach { u ->
+            updateVerifiedRosterFieldsOnly(
+                employeeId = u.employeeId,
+                fullName = u.fullName,
+                designation = u.designation,
+                contactNumber = u.contactNumber,
+                joiningDate = u.joiningDate,
+                updatedAt = u.updatedAt
+            )
+        }
+        if (historyEntries.isNotEmpty()) {
+            insertStatusHistoryBatch(historyEntries)
+        }
+    }
+
     @Transaction
     suspend fun deleteAllWithHistory() {
         deleteAllPendingPhotoSyncs()

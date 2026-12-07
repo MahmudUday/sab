@@ -59,6 +59,7 @@ jobs:
         run: |
           ./gradlew :app:testDebugUnitTest \
             --tests "com.example.InitialEmployeeSeedTest" \
+            --tests "com.example.VerifiedRosterSyncEngineTest" \
             --tests "com.example.BackupSerializerTest" \
             --tests "com.example.EmployeeValidatorTest" \
             --tests "com.example.BulkPhotoMatcherTest" \

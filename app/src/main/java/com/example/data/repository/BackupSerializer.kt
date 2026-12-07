@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.data.local.InitialEmployeeSeed
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.data.model.PhotoSyncStatus
@@ -237,16 +238,26 @@ object BackupSerializer {
                 return row.getOrNull(mappedIdx)?.trim().orEmpty()
             }
 
-            val id = col("id", 0)
-            val name = col("name", 1)
-            val designation = col("designation", 2)
+            val id = InitialEmployeeSeed.normalizeSpaces(col("id", 0))
+            val name = InitialEmployeeSeed.normalizeSpaces(col("name", 1))
+            val designation = InitialEmployeeSeed.normalizeSpaces(col("designation", 2))
             if (id.isBlank() || name.isBlank()) return@forEachIndexed
 
-            val department = col("department", 3)
+            val department = InitialEmployeeSeed.normalizeSpaces(col("department", 3))
             val statusStr = col("status", 4)
-            val joiningDate = col("joining", 5)
-            val contact = col("contact", 6)
-            val remarks = col("remarks", 7)
+            val rawJoiningDate = InitialEmployeeSeed.normalizeSpaces(col("joining", 5))
+            val joiningDate = if (Regex("^\\d{2}-\\d{2}-\\d{4}$").matches(rawJoiningDate)) {
+                runCatching { InitialEmployeeSeed.normalizeDateToIso(rawJoiningDate) }.getOrDefault(rawJoiningDate)
+            } else {
+                rawJoiningDate
+            }
+            val rawContact = InitialEmployeeSeed.normalizeSpaces(col("contact", 6))
+            val contact = if (Regex("^1[3-9]\\d{8}$").matches(rawContact)) {
+                "0$rawContact"
+            } else {
+                rawContact
+            }
+            val remarks = InitialEmployeeSeed.normalizeSpaces(col("remarks", 7))
             val leavingDate = col("leaving", 8).takeIf { it.isNotBlank() }
             val departureRemarks = col("departure", 9).takeIf { it.isNotBlank() }
             val verifyStr = col("verification", 10)
