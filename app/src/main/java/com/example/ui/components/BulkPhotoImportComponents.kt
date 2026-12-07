@@ -31,7 +31,8 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.example.data.repository.BulkPhotoItemResult
+import com.example.data.repository.BulkPhotoItemStatus
 import com.example.data.repository.BulkPhotoPreview
 import com.example.data.repository.DuplicatePhotoItem
 import com.example.data.repository.InvalidPhotoItem
@@ -111,7 +114,7 @@ fun BulkPhotoSourceChooserDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Image filenames are matched automatically with Employee IDs (for example: 237.jpg → ID 237). Supports JPG, JPEG, PNG & WEBP.",
+                    text = "Image filenames are matched automatically with Employee IDs (for example: 237.jpg → ID 237). Supports JPG, JPEG, PNG, WEBP & device HEIC/HEIF.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -150,7 +153,7 @@ fun BulkPhotoSourceChooserDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Pick individual JPG, PNG, or WEBP files",
+                                text = "Pick JPG, PNG, WEBP, or HEIC/HEIF files",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -216,6 +219,7 @@ fun BulkPhotoSourceChooserDialog(
 fun BulkPhotoImportDialog(
     state: BulkPhotoImportUiState,
     onConfirmImport: (allowOverwriteExisting: Boolean) -> Unit,
+    onRetryFailed: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sabColors = SabTheme.colors
@@ -286,7 +290,7 @@ fun BulkPhotoImportDialog(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Resizing, compressing & saving photo ${state.processed} of ${state.total}...",
+                            text = "Decoding, resizing & saving photo ${state.processed} of ${state.total}...",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         LinearProgressIndicator(
@@ -311,6 +315,9 @@ fun BulkPhotoImportDialog(
 
         is BulkPhotoImportUiState.Completed -> {
             val res = state.importResult
+            val canRetryLocal = res.failedDecodeCount > 0
+            val canRetrySync = !canRetryLocal && res.pendingSyncCount > 0
+
             AlertDialog(
                 onDismissRequest = onDismiss,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -318,9 +325,17 @@ fun BulkPhotoImportDialog(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Outlined.CheckCircle,
+                            imageVector = if (res.failedDecodeCount > 0 && res.importedCount == 0) {
+                                Icons.Outlined.ErrorOutline
+                            } else {
+                                Icons.Outlined.CheckCircle
+                            },
                             contentDescription = null,
-                            tint = sabColors.statusActive,
+                            tint = if (res.failedDecodeCount > 0 && res.importedCount == 0) {
+                                sabColors.statusTerminated
+                            } else {
+                                sabColors.statusActive
+                            },
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -342,14 +357,14 @@ fun BulkPhotoImportDialog(
                         }
                         if (res.skippedIdenticalCount > 0) {
                             SummaryStatLine(
-                                "Identical Already Synced (Skipped)",
+                                "Identical Already Synced",
                                 "${res.skippedIdenticalCount}",
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (res.failedDecodeCount > 0) {
                             SummaryStatLine(
-                                "Unreadable / Corrupted Images",
+                                "Failed to Import",
                                 "${res.failedDecodeCount}",
                                 sabColors.statusTerminated
                             )
@@ -357,12 +372,8 @@ fun BulkPhotoImportDialog(
                         SummaryStatLine("Queued for Cloud Sync", "${res.queuedSyncCount}", sabColors.accentSoft)
 
                         state.syncSummary?.let { sync ->
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
                             Surface(
-                                color = if (sync.skippedOffline || sync.skippedUnconfigured) {
+                                color = if (sync.skippedOffline || sync.skippedUnconfigured || sync.failedCount > 0) {
                                     sabColors.verificationAmberContainer
                                 } else {
                                     sabColors.accentContainer.copy(alpha = 0.72f)
@@ -375,13 +386,13 @@ fun BulkPhotoImportDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (sync.skippedOffline || sync.skippedUnconfigured) {
+                                        imageVector = if (sync.skippedOffline || sync.skippedUnconfigured || sync.failedCount > 0) {
                                             Icons.Outlined.CloudQueue
                                         } else {
                                             Icons.Outlined.CloudDone
                                         },
                                         contentDescription = null,
-                                        tint = if (sync.skippedOffline || sync.skippedUnconfigured) {
+                                        tint = if (sync.skippedOffline || sync.skippedUnconfigured || sync.failedCount > 0) {
                                             sabColors.verificationAmber
                                         } else {
                                             sabColors.accentSoft
@@ -396,6 +407,38 @@ fun BulkPhotoImportDialog(
                                 }
                             }
                         }
+
+                        if (res.itemResults.isNotEmpty()) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
+                            Text(
+                                text = "Individual File Results (${res.itemResults.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 80.dp, max = 210.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                            ) {
+                                LazyColumn(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(8.dp)
+                                ) {
+                                    items(
+                                        items = res.itemResults,
+                                        key = { "${it.candidate.employee.employeeId}_${it.candidate.file.uriString}" }
+                                    ) { itemResult ->
+                                        BulkResultItemRow(itemResult)
+                                    }
+                                }
+                            }
+                        }
                     }
                 },
                 confirmButton = {
@@ -406,7 +449,30 @@ fun BulkPhotoImportDialog(
                     ) {
                         Text("Done")
                     }
-                }
+                },
+                dismissButton = if (canRetryLocal || canRetrySync) {
+                    {
+                        OutlinedButton(
+                            onClick = onRetryFailed,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("bulk_photo_retry_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (canRetryLocal) {
+                                    "Retry Failed (${res.failedDecodeCount})"
+                                } else {
+                                    "Retry Sync (${res.pendingSyncCount})"
+                                }
+                            )
+                        }
+                    }
+                } else null
             )
         }
 
@@ -446,6 +512,54 @@ fun BulkPhotoImportDialog(
                     }
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun BulkResultItemRow(itemResult: BulkPhotoItemResult) {
+    val sabColors = SabTheme.colors
+    val (icon, tint) = when (itemResult.status) {
+        BulkPhotoItemStatus.IMPORTED_AND_SYNCED -> Icons.Outlined.CloudDone to sabColors.statusActive
+        BulkPhotoItemStatus.IMPORTED_PENDING_SYNC -> Icons.Outlined.CheckCircle to sabColors.accentSoft
+        BulkPhotoItemStatus.SKIPPED_EXISTING -> Icons.Outlined.SkipNext to sabColors.verificationAmber
+        BulkPhotoItemStatus.SKIPPED_IDENTICAL -> Icons.Outlined.SkipNext to MaterialTheme.colorScheme.onSurfaceVariant
+        BulkPhotoItemStatus.FAILED -> Icons.Outlined.ErrorOutline to sabColors.statusTerminated
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = itemResult.status.name,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${itemResult.candidate.file.displayName} → ${itemResult.candidate.employee.fullName} (ID ${itemResult.candidate.employee.employeeId})",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = itemResult.detailMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (itemResult.status == BulkPhotoItemStatus.FAILED) {
+                        sabColors.statusTerminated
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
         }
     }
 }
@@ -492,7 +606,6 @@ private fun BulkPhotoPreviewDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Separate categorized counts & tab switcher
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -519,7 +632,6 @@ private fun BulkPhotoPreviewDialog(
                     }
                 }
 
-                // Category List
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -603,7 +715,6 @@ private fun BulkPhotoPreviewDialog(
                     }
                 }
 
-                // Explicit overwrite confirmation required whenever matched employees already have photos
                 if (preview.matchedExistingCount > 0) {
                     Surface(
                         color = sabColors.verificationAmberContainer,

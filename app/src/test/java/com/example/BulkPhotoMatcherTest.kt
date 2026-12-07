@@ -113,4 +113,28 @@ class BulkPhotoMatcherTest {
         assertEquals(1, preview.matched.size)
         assertEquals("1669", preview.matched.first().parsedId)
     }
+
+    @Test
+    fun matchesHeicAndHeifExtensionsAndMimeTypes() {
+        val employees = listOf(
+            employee("237", "Anower Hossain"),
+            employee("381", "Md.Jahid Hossen"),
+            employee("468", "Md. Parvez")
+        )
+        val selection = listOf(
+            SelectedPhotoFile("content://doc/12", "237.heic", "image/heic", 55_000),
+            SelectedPhotoFile("content://doc/13", "381.HEIF", "image/heif", 60_000),
+            SelectedPhotoFile("content://doc/14", "468", "image/heic", 48_000)
+        )
+
+        val preview = BulkPhotoMatcher.classifySelection(
+            files = selection,
+            employees = employees,
+            fileExists = { false }
+        )
+
+        assertEquals(3, preview.matched.size)
+        assertEquals(0, preview.invalid.size)
+        assertEquals(listOf("237", "381", "468"), preview.matched.map { it.employee.employeeId })
+    }
 }

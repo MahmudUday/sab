@@ -53,8 +53,17 @@ data class BulkPhotoPreview(
 
 object BulkPhotoMatcher {
 
-    val SUPPORTED_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
-    val SUPPORTED_MIME_TYPES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp")
+    val SUPPORTED_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "heic", "heif")
+    val SUPPORTED_MIME_TYPES = setOf(
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/webp",
+        "image/heic",
+        "image/heif",
+        "image/heic-sequence",
+        "image/heif-sequence"
+    )
     private val invalidStemChars = Regex("[\\r\\n\\t/\\\\]")
 
     fun classifySelection(
@@ -148,7 +157,7 @@ object BulkPhotoMatcher {
         val mimeLower = mimeType?.trim()?.lowercase(Locale.ROOT)
         if (ext.isNotEmpty()) {
             if (ext !in SUPPORTED_EXTENSIONS) {
-                return StemValidation(null, "Unsupported '.$ext' file (JPG, JPEG, PNG, WEBP only)")
+                return StemValidation(null, "Unsupported '.$ext' file (JPG, JPEG, PNG, WEBP, HEIC, HEIF only)")
             }
         } else if (mimeLower == null || mimeLower !in SUPPORTED_MIME_TYPES) {
             return StemValidation(null, "Missing or unsupported image extension")

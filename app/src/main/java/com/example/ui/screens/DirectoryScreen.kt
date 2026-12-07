@@ -5,12 +5,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +23,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -28,6 +35,7 @@ import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.FilterListOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -35,20 +43,29 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
@@ -59,8 +76,10 @@ import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.liquidGlassSurface
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryUiState
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DirectoryScreen(
     uiState: DirectoryUiState,
@@ -77,9 +96,35 @@ fun DirectoryScreen(
     val sabColors = SabTheme.colors
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 4 }
     }
+
+    // Synchronous TextFieldState owns the IME edit buffer locally so Gboard / Bangla keyboards
+    // never fight with async StateFlow filtering or Dispatchers.Default round-trips.
+    val searchFieldState = rememberTextFieldState(initialText = uiState.searchQuery)
+    val searchInteractionSource = remember { MutableInteractionSource() }
+    var handledResetVersion by rememberSaveable { mutableIntStateOf(uiState.searchResetVersion) }
+
+    LaunchedEffect(uiState.searchResetVersion) {
+        if (uiState.searchResetVersion != handledResetVersion) {
+            handledResetVersion = uiState.searchResetVersion
+            if (searchFieldState.text.isNotEmpty()) {
+                searchFieldState.clearText()
+            }
+        }
+    }
+
+    LaunchedEffect(searchFieldState) {
+        snapshotFlow { searchFieldState.text.toString() }
+            .distinctUntilChanged()
+            .collect { typed ->
+                onSearchQueryChange(typed)
+            }
+    }
+
+    val currentSearchText = searchFieldState.text.toString()
 
     LiquidGlassBackdrop(
         modifier = modifier.fillMaxSize()
@@ -97,46 +142,82 @@ fun DirectoryScreen(
             )
 
             // Instant Offline Search Field inside a Liquid Glass container
+            val fieldColors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = sabColors.accent,
+                unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                cursorColor = sabColors.accentSoft
+            )
+            val searchShape = remember { RoundedCornerShape(18.dp) }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .liquidGlassSurface(cornerRadius = 18.dp, elevated = true)
             ) {
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Search ID, name, designation, or dept...") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = "Search",
-                            tint = sabColors.accentSoft
-                        )
-                    },
-                    trailingIcon = {
-                        if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { onSearchQueryChange("") },
-                                modifier = Modifier.testTag("clear_search_button")
-                            ) {
+                BasicTextField(
+                    state = searchFieldState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(sabColors.accentSoft),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Search,
+                        autoCorrectEnabled = false
+                    ),
+                    onKeyboardAction = { focusManager.clearFocus() },
+                    interactionSource = searchInteractionSource,
+                    decorator = { innerTextField ->
+                        OutlinedTextFieldDefaults.DecorationBox(
+                            value = currentSearchText,
+                            innerTextField = innerTextField,
+                            enabled = true,
+                            singleLine = true,
+                            visualTransformation = VisualTransformation.None,
+                            interactionSource = searchInteractionSource,
+                            placeholder = { Text("Search ID, name, designation, or dept...") },
+                            leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Clear,
-                                    contentDescription = "Clear search"
+                                    imageVector = Icons.Outlined.Search,
+                                    contentDescription = "Search",
+                                    tint = sabColors.accentSoft
+                                )
+                            },
+                            trailingIcon = {
+                                if (currentSearchText.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            searchFieldState.clearText()
+                                            onSearchQueryChange("")
+                                        },
+                                        modifier = Modifier.testTag("clear_search_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Clear,
+                                            contentDescription = "Clear search"
+                                        )
+                                    }
+                                }
+                            },
+                            colors = fieldColors,
+                            container = {
+                                OutlinedTextFieldDefaults.Container(
+                                    enabled = true,
+                                    isError = false,
+                                    interactionSource = searchInteractionSource,
+                                    colors = fieldColors,
+                                    shape = searchShape
                                 )
                             }
-                        }
+                        )
                     },
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = sabColors.accent,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp)
                         .testTag("directory_search_input")
                 )
             }
@@ -224,7 +305,7 @@ fun DirectoryScreen(
                 }
             }
 
-            val hasActiveFilters = uiState.searchQuery.isNotBlank() ||
+            val hasActiveFilters = currentSearchText.isNotBlank() ||
                 uiState.selectedStatusFilter != null ||
                 uiState.selectedDesignationFilter != null
 
@@ -242,7 +323,10 @@ fun DirectoryScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(
-                        onClick = onClearFilters,
+                        onClick = {
+                            searchFieldState.clearText()
+                            onClearFilters()
+                        },
                         modifier = Modifier.testTag("clear_all_filters_button")
                     ) {
                         Icon(

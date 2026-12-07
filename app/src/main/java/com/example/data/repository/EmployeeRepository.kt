@@ -42,13 +42,34 @@ sealed class ImportExecutionResult {
     data class Failure(val message: String) : ImportExecutionResult()
 }
 
+enum class BulkPhotoItemStatus {
+    IMPORTED_AND_SYNCED,
+    IMPORTED_PENDING_SYNC,
+    SKIPPED_EXISTING,
+    SKIPPED_IDENTICAL,
+    FAILED
+}
+
+data class BulkPhotoItemResult(
+    val candidate: MatchedPhotoCandidate,
+    val status: BulkPhotoItemStatus,
+    val detailMessage: String
+)
+
 data class BulkPhotoImportResult(
     val importedCount: Int,
     val skippedExistingCount: Int,
     val skippedIdenticalCount: Int,
     val failedDecodeCount: Int,
-    val queuedSyncCount: Int
-)
+    val queuedSyncCount: Int,
+    val itemResults: List<BulkPhotoItemResult> = emptyList()
+) {
+    val failedCandidates: List<MatchedPhotoCandidate>
+        get() = itemResults.filter { it.status == BulkPhotoItemStatus.FAILED }.map { it.candidate }
+
+    val pendingSyncCount: Int
+        get() = itemResults.count { it.status == BulkPhotoItemStatus.IMPORTED_PENDING_SYNC }
+}
 
 class EmployeeRepository(
     private val context: Context,
@@ -492,10 +513,21 @@ class EmployeeRepository(
         allowOverwriteExisting: Boolean,
         onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
     ): BulkPhotoImportResult = withContext(Dispatchers.IO) {
-        val targets = if (allowOverwriteExisting) {
-            preview.matched
-        } else {
-            preview.matched.filter { !it.hasExistingPhoto }
+        val itemResults = mutableListOf<BulkPhotoItemResult>()
+        val targets = mutableListOf<MatchedPhotoCandidate>()
+
+        for (candidate in preview.matched) {
+            if (!allowOverwriteExisting && candidate.hasExistingPhoto) {
+                itemResults.add(
+                    BulkPhotoItemResult(
+                        candidate = candidate,
+                        status = BulkPhotoItemStatus.SKIPPED_EXISTING,
+                        detailMessage = "Skipped: existing photo protected"
+                    )
+                )
+            } else {
+                targets.add(candidate)
+            }
         }
         val skippedExisting = preview.matched.size - targets.size
 
@@ -505,7 +537,8 @@ class EmployeeRepository(
                 skippedExistingCount = skippedExisting,
                 skippedIdenticalCount = 0,
                 failedDecodeCount = 0,
-                queuedSyncCount = 0
+                queuedSyncCount = 0,
+                itemResults = itemResults
             )
         }
 
@@ -514,29 +547,58 @@ class EmployeeRepository(
         val syncItems = mutableListOf<PendingPhotoSyncEntity>()
         val oldPathsToClean = mutableListOf<String>()
         val newlySavedFiles = mutableListOf<File>()
+        val pendingImportedResults = mutableListOf<BulkPhotoItemResult>()
 
         var skippedIdentical = 0
         var failedDecode = 0
 
         targets.forEachIndexed { index, candidate ->
             onProgress(index + 1, targets.size)
-            val latestEmp = employeeDao.getEmployeeById(candidate.employee.employeeId) ?: return@forEachIndexed
-            val uri = runCatching { Uri.parse(candidate.file.uriString) }.getOrNull()
-            if (uri == null) {
+            val latestEmp = employeeDao.getEmployeeById(candidate.employee.employeeId)
+            if (latestEmp == null) {
                 failedDecode++
+                itemResults.add(
+                    BulkPhotoItemResult(
+                        candidate = candidate,
+                        status = BulkPhotoItemStatus.FAILED,
+                        detailMessage = "Employee ID '${candidate.employee.employeeId}' no longer exists"
+                    )
+                )
                 return@forEachIndexed
             }
 
-            val processed = PhotoImageProcessor.processAndSaveFromUri(
+            val uri = runCatching { Uri.parse(candidate.file.uriString) }.getOrNull()
+            if (uri == null) {
+                failedDecode++
+                itemResults.add(
+                    BulkPhotoItemResult(
+                        candidate = candidate,
+                        status = BulkPhotoItemStatus.FAILED,
+                        detailMessage = "Invalid content URI"
+                    )
+                )
+                return@forEachIndexed
+            }
+
+            val outcome = PhotoImageProcessor.processSafUriDetailed(
                 context = context,
                 employeeId = latestEmp.employeeId,
                 sourceUri = uri,
                 photoDir = photoDir
             )
-            if (processed == null) {
+            if (outcome is PhotoProcessingOutcome.Failure) {
                 failedDecode++
+                itemResults.add(
+                    BulkPhotoItemResult(
+                        candidate = candidate,
+                        status = BulkPhotoItemStatus.FAILED,
+                        detailMessage = outcome.reason
+                    )
+                )
                 return@forEachIndexed
             }
+
+            val processed = (outcome as PhotoProcessingOutcome.Success).result
             newlySavedFiles.add(processed.file)
 
             val localFileExists = !latestEmp.photoPath.isNullOrBlank() && File(latestEmp.photoPath).exists()
@@ -547,6 +609,13 @@ class EmployeeRepository(
 
             if (identicalLocalAndSynced) {
                 skippedIdentical++
+                itemResults.add(
+                    BulkPhotoItemResult(
+                        candidate = candidate,
+                        status = BulkPhotoItemStatus.SKIPPED_IDENTICAL,
+                        detailMessage = "Identical photo already synced"
+                    )
+                )
                 return@forEachIndexed
             }
 
@@ -573,6 +642,13 @@ class EmployeeRepository(
                     enqueuedAt = now
                 )
             )
+            pendingImportedResults.add(
+                BulkPhotoItemResult(
+                    candidate = candidate,
+                    status = BulkPhotoItemStatus.IMPORTED_PENDING_SYNC,
+                    detailMessage = "Saved locally (${processed.width}x${processed.height}), queued for cloud upload"
+                )
+            )
             latestEmp.photoPath?.let { oldPath ->
                 if (oldPath != processed.file.absolutePath) {
                     oldPathsToClean.add(oldPath)
@@ -589,12 +665,14 @@ class EmployeeRepository(
                     runCatching { File(oldPath).delete() }
                 }
             }
+            itemResults.addAll(0, pendingImportedResults)
             BulkPhotoImportResult(
                 importedCount = updates.size,
                 skippedExistingCount = skippedExisting,
                 skippedIdenticalCount = skippedIdentical,
                 failedDecodeCount = failedDecode,
-                queuedSyncCount = syncItems.size
+                queuedSyncCount = syncItems.size,
+                itemResults = itemResults
             )
         } catch (t: Throwable) {
             newlySavedFiles.forEach { file ->
@@ -605,6 +683,46 @@ class EmployeeRepository(
             throw t
         }
     }
+
+    suspend fun enrichBulkImportWithSyncResults(result: BulkPhotoImportResult): BulkPhotoImportResult =
+        withContext(Dispatchers.IO) {
+            val pendingMap = employeeDao.getPendingPhotoSyncsOnce()
+                .associateBy { it.employeeId.trim().lowercase(Locale.ROOT) }
+            val empMap = employeeDao.getAllEmployeesOnce()
+                .associateBy { it.employeeId.trim().lowercase(Locale.ROOT) }
+
+            val updatedItems = result.itemResults.map { item ->
+                if (item.status != BulkPhotoItemStatus.IMPORTED_PENDING_SYNC) {
+                    return@map item
+                }
+                val key = item.candidate.employee.employeeId.trim().lowercase(Locale.ROOT)
+                val emp = empMap[key]
+                val pending = pendingMap[key]
+                when {
+                    emp?.photoSyncStatus == PhotoSyncStatus.SYNCED && pending == null ->
+                        item.copy(
+                            status = BulkPhotoItemStatus.IMPORTED_AND_SYNCED,
+                            detailMessage = "Saved locally & uploaded to Supabase Storage"
+                        )
+                    pending?.lastError?.isNotBlank() == true ->
+                        item.copy(
+                            status = BulkPhotoItemStatus.IMPORTED_PENDING_SYNC,
+                            detailMessage = "Saved locally — upload pending retry: ${pending.lastError}"
+                        )
+                    else -> item
+                }
+            }
+            val sortedItems = updatedItems.sortedBy { item ->
+                when (item.status) {
+                    BulkPhotoItemStatus.FAILED -> 0
+                    BulkPhotoItemStatus.IMPORTED_PENDING_SYNC -> 1
+                    BulkPhotoItemStatus.IMPORTED_AND_SYNCED -> 2
+                    BulkPhotoItemStatus.SKIPPED_EXISTING -> 3
+                    BulkPhotoItemStatus.SKIPPED_IDENTICAL -> 4
+                }
+            }
+            result.copy(itemResults = sortedItems)
+        }
 
     suspend fun syncPendingPhotos(): PhotoSyncSummary = withContext(Dispatchers.IO) {
         photoSyncEngine.syncPendingPhotos()

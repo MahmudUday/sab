@@ -1,5 +1,6 @@
 package com.example.ui.navigation
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,6 +114,7 @@ fun SabAppRoot(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val importPreview by viewModel.importPreviewState.collectAsStateWithLifecycle()
     val bulkPhotoState by viewModel.bulkPhotoImportState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showEmployeeForm by remember { mutableStateOf(false) }
@@ -152,6 +155,14 @@ fun SabAppRoot(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
             viewModel.prepareBulkPhotoImportFromUris(uris)
         }
     }
@@ -159,7 +170,15 @@ fun SabAppRoot(
     val bulkFolderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        treeUri?.let { viewModel.prepareBulkPhotoImportFromFolder(it) }
+        treeUri?.let { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.prepareBulkPhotoImportFromFolder(uri)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -531,7 +550,7 @@ fun SabAppRoot(
         BulkPhotoSourceChooserDialog(
             onPickMultipleImages = {
                 showBulkPhotoSourceChooser = false
-                bulkMultiPhotoLauncher.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
+                bulkMultiPhotoLauncher.launch(arrayOf("image/*"))
             },
             onPickFolder = {
                 showBulkPhotoSourceChooser = false
@@ -545,6 +564,7 @@ fun SabAppRoot(
         BulkPhotoImportDialog(
             state = bulkPhotoState,
             onConfirmImport = viewModel::confirmBulkPhotoImport,
+            onRetryFailed = viewModel::retryFailedBulkPhotoImport,
             onDismiss = viewModel::dismissBulkPhotoImport
         )
     }
