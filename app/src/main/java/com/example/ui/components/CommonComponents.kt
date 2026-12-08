@@ -57,7 +57,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
-import com.example.ui.theme.SabMonoBadgeStyle
+import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
 import java.io.File
 
@@ -80,7 +80,7 @@ fun BrandHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .liquidGlassSurface(
-                    cornerRadius = 18.dp,
+                    cornerRadius = 20.dp,
                     elevated = true,
                     accentBorder = if (isManagementMode) sabColors.accent else null
                 )
@@ -108,7 +108,7 @@ fun BrandHeader(
                             .clip(RoundedCornerShape(2.dp))
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(sabColors.accentSoft, sabColors.accent)
+                                    colors = listOf(sabColors.accent, sabColors.silver.copy(alpha = 0.55f))
                                 )
                             )
                     )
@@ -137,9 +137,9 @@ fun BrandHeader(
                 exit = fadeOut()
             ) {
                 Surface(
-                    color = sabColors.accentContainer.copy(alpha = 0.85f),
+                    color = sabColors.accentContainer.copy(alpha = 0.9f),
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, sabColors.accent.copy(alpha = 0.6f)),
+                    border = BorderStroke(0.75.dp, sabColors.accent.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .padding(start = 8.dp)
                         .testTag("management_mode_badge")
@@ -151,14 +151,14 @@ fun BrandHeader(
                         Icon(
                             imageVector = Icons.Outlined.AdminPanelSettings,
                             contentDescription = "Management Mode Active",
-                            tint = sabColors.accentSoft,
+                            tint = sabColors.accent,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = "ADMIN",
-                            style = SabMonoBadgeStyle,
-                            color = sabColors.accentSoft
+                            style = SabNumericBadgeStyle,
+                            color = sabColors.accent
                         )
                     }
                 }
@@ -171,6 +171,7 @@ fun BrandHeader(
 fun EmployeeAvatar(
     fullName: String,
     photoPath: String?,
+    remotePhotoUrl: String? = null,
     size: Dp = 48.dp,
     needsVerification: Boolean = false,
     modifier: Modifier = Modifier
@@ -191,22 +192,49 @@ fun EmployeeAvatar(
     val photoStamp = remember(photoFile) {
         photoFile?.lastModified() ?: 0L
     }
+    val cleanRemoteUrl = remember(remotePhotoUrl) {
+        remotePhotoUrl?.trim()?.takeIf { it.startsWith("https://") }
+    }
+    val imageModelData: Any? = photoFile ?: cleanRemoteUrl
+
     val targetPx = with(LocalDensity.current) { size.roundToPx().coerceIn(96, 320) }
     val avatarShape = remember(size) {
-        RoundedCornerShape(if (size >= 72.dp) 20.dp else 13.dp)
+        RoundedCornerShape(if (size >= 72.dp) 22.dp else 13.dp)
     }
     val borderBrush = remember(sabColors.glassBorderHighlight, sabColors.glassBorderEdge) {
         Brush.linearGradient(
             colors = listOf(sabColors.glassBorderHighlight, sabColors.glassBorderEdge)
         )
     }
+    val avatarBgTop = MaterialTheme.colorScheme.surfaceContainerHigh
+    val avatarBgBottom = MaterialTheme.colorScheme.surfaceContainer
+    val avatarBrush = remember(avatarBgTop, avatarBgBottom) {
+        Brush.verticalGradient(colors = listOf(avatarBgTop, avatarBgBottom))
+    }
 
     Box(modifier = modifier.size(size)) {
-        if (photoFile != null) {
+        // Initials base layer stays underneath so remote images load smoothly without flash
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(avatarShape)
+                .background(brush = avatarBrush)
+                .border(width = 0.75.dp, brush = borderBrush, shape = avatarShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initials,
+                style = if (size >= 72.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
+                color = sabColors.silver,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (imageModelData != null) {
             val context = LocalContext.current
-            val imageRequest = remember(photoPath, photoStamp, targetPx) {
+            val imageRequest = remember(imageModelData, photoStamp, targetPx) {
                 ImageRequest.Builder(context)
-                    .data(photoFile)
+                    .data(imageModelData)
                     .size(targetPx)
                     .precision(Precision.INEXACT)
                     .crossfade(false)
@@ -219,29 +247,8 @@ fun EmployeeAvatar(
                 modifier = Modifier
                     .size(size)
                     .clip(avatarShape)
-                    .border(width = 1.dp, brush = borderBrush, shape = avatarShape)
+                    .border(width = 0.75.dp, brush = borderBrush, shape = avatarShape)
             )
-        } else {
-            val avatarBgTop = MaterialTheme.colorScheme.surfaceContainerHigh
-            val avatarBgBottom = MaterialTheme.colorScheme.surfaceContainer
-            val avatarBrush = remember(avatarBgTop, avatarBgBottom) {
-                Brush.verticalGradient(colors = listOf(avatarBgTop, avatarBgBottom))
-            }
-            Box(
-                modifier = Modifier
-                    .size(size)
-                    .clip(avatarShape)
-                    .background(brush = avatarBrush)
-                    .border(width = 1.dp, brush = borderBrush, shape = avatarShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = initials,
-                    style = if (size >= 72.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
-                    color = sabColors.silver,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
         }
 
         if (needsVerification) {
@@ -280,7 +287,7 @@ fun StatusBadge(
     Surface(
         color = bg.copy(alpha = 0.85f),
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(0.75.dp, fg.copy(alpha = 0.38f)),
+        border = BorderStroke(0.75.dp, fg.copy(alpha = 0.35f)),
         modifier = modifier
     ) {
         Row(
@@ -296,7 +303,7 @@ fun StatusBadge(
             )
             Text(
                 text = status.label.uppercase(),
-                style = SabMonoBadgeStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                style = SabNumericBadgeStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
                 color = fg
             )
         }
@@ -327,6 +334,7 @@ fun EmployeeRowCard(
                 EmployeeAvatar(
                     fullName = employee.fullName,
                     photoPath = employee.photoPath,
+                    remotePhotoUrl = employee.remotePhotoUrl,
                     size = 48.dp,
                     needsVerification = employee.needsVerification
                 )
@@ -348,8 +356,8 @@ fun EmployeeRowCard(
                         ) {
                             Text(
                                 text = "ID ${employee.employeeId}",
-                                style = SabMonoBadgeStyle,
-                                color = sabColors.accentSoft,
+                                style = SabNumericBadgeStyle,
+                                color = sabColors.silver,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -361,7 +369,7 @@ fun EmployeeRowCard(
                             ) {
                                 Text(
                                     text = "VERIFY",
-                                    style = SabMonoBadgeStyle,
+                                    style = SabNumericBadgeStyle,
                                     color = sabColors.verificationAmber,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
@@ -423,7 +431,7 @@ fun EmployeeRowCard(
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
                                 contentDescription = "Edit ${employee.fullName}",
-                                tint = sabColors.accentSoft,
+                                tint = sabColors.silver,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -466,7 +474,7 @@ fun EmptyDirectoryNotice(
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(
-                        width = 1.dp,
+                        width = 0.75.dp,
                         color = MaterialTheme.colorScheme.outlineVariant,
                         shape = RoundedCornerShape(14.dp)
                     ),
@@ -475,7 +483,7 @@ fun EmptyDirectoryNotice(
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = sabColors.accentSoft,
+                    tint = sabColors.silver,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -529,7 +537,7 @@ fun ConfirmationDialog(
                 Icon(
                     imageVector = if (isDestructive) Icons.Outlined.ErrorOutline else Icons.Outlined.VerifiedUser,
                     contentDescription = null,
-                    tint = if (isDestructive) sabColors.statusTerminated else sabColors.accentSoft,
+                    tint = if (isDestructive) sabColors.statusTerminated else sabColors.silver,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))

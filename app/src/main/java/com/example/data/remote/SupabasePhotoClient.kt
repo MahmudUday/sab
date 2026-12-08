@@ -133,6 +133,9 @@ object SupabasePayloadMapper {
 
     fun extractEmployeeIdFromStoragePath(storagePath: String): String? {
         val segments = storagePath.trim('/').split('/').filter { it.isNotBlank() }
+        if (segments.size >= 2 && segments[0].equals("sections", ignoreCase = true)) {
+            return null
+        }
         if (segments.size >= 3 && segments[0].equals("employees", ignoreCase = true)) {
             return segments[1].trim().takeIf { it.isNotBlank() }
         }

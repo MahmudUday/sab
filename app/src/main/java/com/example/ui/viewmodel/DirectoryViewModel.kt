@@ -14,6 +14,9 @@ import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppPreferences
 import com.example.data.local.InitialEmployeeSeed
@@ -23,6 +26,8 @@ import com.example.data.model.EmploymentStatus
 import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.SectionProfileEntity
+import com.example.data.model.SectionSlot
 import com.example.data.model.StatusHistoryEntity
 import com.example.data.remote.OwnerAuthResult
 import com.example.data.repository.AddEmployeeResult
@@ -51,6 +56,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -58,10 +64,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 @Immutable
 data class DesignationStat(
     val designation: String,
+    val count: Int,
+    val activeCount: Int
+)
+
+@Immutable
+data class DepartmentStat(
+    val department: String,
     val count: Int,
     val activeCount: Int
 )
@@ -72,12 +86,16 @@ data class DirectoryUiState(
     val filteredEmployees: List<EmployeeEntity> = emptyList(),
     val formerEmployees: List<EmployeeEntity> = emptyList(),
     val recentlyAddedEmployees: List<EmployeeEntity> = emptyList(),
+    val recentStatusChanges: List<StatusHistoryEntity> = emptyList(),
     val verificationFlaggedEmployees: List<EmployeeEntity> = emptyList(),
+    val sectionProfiles: List<SectionProfileEntity> = SectionSlot.defaultEmptyProfiles(),
     val totalCount: Int = 0,
     val activeCount: Int = 0,
     val resignedCount: Int = 0,
     val terminatedCount: Int = 0,
+    val syncedPhotoCount: Int = 0,
     val designationStats: List<DesignationStat> = emptyList(),
+    val departmentStats: List<DepartmentStat> = emptyList(),
     val availableDesignations: List<String> = emptyList(),
     val searchQuery: String = "",
     val searchResetVersion: Int = 0,
@@ -85,6 +103,7 @@ data class DirectoryUiState(
     val selectedDesignationFilter: String? = null,
     val isManagementMode: Boolean = false,
     val lastBackupTimestamp: Long = 0L,
+    val lastCloudSyncTimestamp: Long = 0L,
     val backupReminderDays: Int = 7,
     val isBackupOverdue: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
@@ -224,12 +243,23 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         FilterCriteria(query, resetVersion, statusFilter, designationFilter)
     }
 
+    private val employeeFlowCache = ConcurrentHashMap<String, StateFlow<EmployeeEntity?>>()
+    private val historyFlowCache = ConcurrentHashMap<String, StateFlow<List<StatusHistoryEntity>>>()
+
+    private val sectionAndHistoryFlow = combine(
+        repository.sectionProfiles,
+        repository.recentStatusChanges
+    ) { sections, recentHistory ->
+        sections to recentHistory
+    }
+
     val uiState: StateFlow<DirectoryUiState> = combine(
         repository.allEmployees,
         filterFlow,
         settingsStore.preferencesFlow,
-        syncStatusFlow
-    ) { employees, filters, prefs, syncSnap ->
+        syncStatusFlow,
+        sectionAndHistoryFlow
+    ) { employees, filters, prefs, syncSnap, (sections, recentHistory) ->
         buildUiState(
             employees = employees,
             query = filters.query,
@@ -237,7 +267,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             statusFilter = filters.statusFilter,
             designationFilter = filters.designationFilter,
             prefs = prefs,
-            syncSnapshot = syncSnap
+            syncSnapshot = syncSnap,
+            sectionProfiles = sections,
+            recentStatusChanges = recentHistory
         )
     }
         .flowOn(Dispatchers.Default)
@@ -254,6 +286,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         viewModelScope.launch {
+            repository.ensureDefaultSectionSlots()
             val prefs = settingsStore.preferencesFlow.first()
             repository.updateOwnerSession(prefs.ownerSession)
             if (!prefs.hasSeededInitialRoster || !prefs.hasVerifiedExcelSyncV2) {
@@ -281,9 +314,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             repository.pruneOrphanPhotoFiles()
             if (repository.isSupabaseConfigured()) {
-                syncDirectoryWithCloudInternal(showFeedback = false)
+                launch { syncDirectoryWithCloudInternal(showFeedback = false) }
             } else if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
-                syncPendingPhotosInternal(showFeedback = false)
+                launch { syncPendingPhotosInternal(showFeedback = false) }
             }
         }
         registerNetworkSyncObserver()
@@ -340,19 +373,78 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun observeEmployee(employeeId: String): StateFlow<EmployeeEntity?> {
-        return repository.observeEmployee(employeeId).stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = uiState.value.allEmployees.firstOrNull { it.employeeId == employeeId }
-        )
+        return employeeFlowCache.getOrPut(employeeId) {
+            repository.observeEmployee(employeeId)
+                .distinctUntilChanged()
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5_000),
+                    initialValue = uiState.value.allEmployees.firstOrNull { it.employeeId == employeeId }
+                )
+        }
     }
 
     fun observeStatusHistory(employeeId: String): StateFlow<List<StatusHistoryEntity>> {
-        return repository.observeStatusHistory(employeeId).stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList()
-        )
+        return historyFlowCache.getOrPut(employeeId) {
+            repository.observeStatusHistory(employeeId)
+                .distinctUntilChanged()
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5_000),
+                    initialValue = emptyList()
+                )
+        }
+    }
+
+    fun prefetchEmployeePhotos(context: Context, employees: List<EmployeeEntity>) {
+        if (employees.isEmpty()) return
+        val appContext = context.applicationContext
+        val loader = appContext.imageLoader
+        employees.forEach { emp ->
+            val data: Any? = when {
+                !emp.photoPath.isNullOrBlank() -> File(emp.photoPath)
+                !emp.remotePhotoUrl.isNullOrBlank() -> emp.remotePhotoUrl
+                else -> null
+            }
+            if (data != null) {
+                loader.enqueue(
+                    ImageRequest.Builder(appContext)
+                        .data(data)
+                        .size(256)
+                        .precision(Precision.INEXACT)
+                        .build()
+                )
+            }
+        }
+    }
+
+    fun saveSectionProfile(
+        slot: SectionSlot,
+        fullName: String,
+        designation: String,
+        department: String,
+        contactInfo: String,
+        remarks: String,
+        pendingPhotoUri: Uri?,
+        removeExistingPhoto: Boolean
+    ) {
+        viewModelScope.launch {
+            val result = repository.saveSectionProfile(
+                slot = slot,
+                fullName = fullName,
+                designation = designation,
+                department = department,
+                contactInfo = contactInfo,
+                remarks = remarks,
+                pendingPhotoUri = pendingPhotoUri,
+                removeExistingPhoto = removeExistingPhoto
+            )
+            result.onSuccess {
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Saved ${slot.slotTitle}"))
+            }.onFailure { err ->
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Failed to save ${slot.slotTitle}: ${err.message}"))
+            }
+        }
     }
 
     private fun buildUiState(
@@ -362,7 +454,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         statusFilter: EmploymentStatus?,
         designationFilter: String?,
         prefs: AppPreferences,
-        syncSnapshot: SyncStatusSnapshot
+        syncSnapshot: SyncStatusSnapshot,
+        sectionProfiles: List<SectionProfileEntity>,
+        recentStatusChanges: List<StatusHistoryEntity>
     ): DirectoryUiState {
         val pendingSyncs = syncSnapshot.pendingPhotos
         val filtered = SearchMatcher.filterAndSort(
@@ -376,18 +470,32 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             .filter { it.status == EmploymentStatus.RESIGNED || it.status == EmploymentStatus.TERMINATED }
             .sortedByDescending { it.updatedAt }
 
-        val recent = employees.sortedByDescending { it.createdAt }.take(5)
+        val recent = employees.sortedByDescending { it.createdAt }.take(6)
         val flagged = employees.filter { it.needsVerification }
 
         val activeCount = employees.count { it.status == EmploymentStatus.ACTIVE }
         val resignedCount = employees.count { it.status == EmploymentStatus.RESIGNED }
         val terminatedCount = employees.count { it.status == EmploymentStatus.TERMINATED }
+        val syncedPhotoCount = employees.count {
+            !it.photoPath.isNullOrBlank() || !it.remotePhotoUrl.isNullOrBlank()
+        }
 
         val designationGroups = employees
             .groupBy { it.designation.ifBlank { "Unspecified" } }
             .map { (designation, list) ->
                 DesignationStat(
                     designation = designation,
+                    count = list.size,
+                    activeCount = list.count { it.status == EmploymentStatus.ACTIVE }
+                )
+            }
+            .sortedByDescending { it.count }
+
+        val departmentGroups = employees
+            .groupBy { it.department.ifBlank { "Electroplating" } }
+            .map { (dept, list) ->
+                DepartmentStat(
+                    department = dept,
                     count = list.size,
                     activeCount = list.count { it.status == EmploymentStatus.ACTIVE }
                 )
@@ -406,17 +514,27 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         val failedCount = pendingSyncs.count { it.attemptCount > 0 } +
             employees.count { it.photoSyncStatus == PhotoSyncStatus.FAILED && pendingSyncs.none { q -> q.employeeId == it.employeeId } }
 
+        val resolvedSections = if (sectionProfiles.isEmpty()) {
+            SectionSlot.defaultEmptyProfiles()
+        } else {
+            sectionProfiles.sortedBy { it.displayOrder }
+        }
+
         return DirectoryUiState(
             allEmployees = employees,
             filteredEmployees = filtered,
             formerEmployees = former,
             recentlyAddedEmployees = recent,
+            recentStatusChanges = recentStatusChanges,
             verificationFlaggedEmployees = flagged,
+            sectionProfiles = resolvedSections,
             totalCount = employees.size,
             activeCount = activeCount,
             resignedCount = resignedCount,
             terminatedCount = terminatedCount,
+            syncedPhotoCount = syncedPhotoCount,
             designationStats = designationGroups,
+            departmentStats = departmentGroups,
             availableDesignations = designations,
             searchQuery = query,
             searchResetVersion = searchResetVersion,
@@ -424,6 +542,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             selectedDesignationFilter = designationFilter,
             isManagementMode = prefs.isManagementModeEnabled,
             lastBackupTimestamp = prefs.lastBackupTimestamp,
+            lastCloudSyncTimestamp = prefs.lastCloudSyncTimestamp,
             backupReminderDays = prefs.backupReminderDays,
             isBackupOverdue = overdue,
             themeMode = prefs.themeMode,

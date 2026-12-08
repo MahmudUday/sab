@@ -38,8 +38,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.ui.theme.SabTheme
 
 /**
- * Draws a cached, GPU-cheap ambient radial backdrop behind Liquid Glass surfaces.
- * Uses zero real-time blur or offscreen render targets for 120Hz/144Hz smoothness.
+ * Draws a cached, GPU-cheap monochrome ambient backdrop behind Liquid Glass surfaces.
+ * Uses zero real-time blur or offscreen render passes for 120Hz/144Hz smoothness.
  */
 @Composable
 fun LiquidGlassBackdrop(
@@ -53,19 +53,19 @@ fun LiquidGlassBackdrop(
         modifier = modifier
             .background(baseBg)
             .drawWithCache {
-                val topRightOrb = Brush.radialGradient(
-                    colors = listOf(sabColors.ambientBlueOrb, Color.Transparent),
-                    center = Offset(size.width * 0.85f, size.height * 0.06f),
+                val topOrb = Brush.radialGradient(
+                    colors = listOf(sabColors.ambientPrimaryOrb, Color.Transparent),
+                    center = Offset(size.width * 0.86f, size.height * 0.05f),
                     radius = size.maxDimension * 0.48f
                 )
-                val bottomLeftOrb = Brush.radialGradient(
-                    colors = listOf(sabColors.ambientCyanOrb, Color.Transparent),
-                    center = Offset(size.width * 0.12f, size.height * 0.78f),
+                val bottomOrb = Brush.radialGradient(
+                    colors = listOf(sabColors.ambientSecondaryOrb, Color.Transparent),
+                    center = Offset(size.width * 0.14f, size.height * 0.80f),
                     radius = size.maxDimension * 0.42f
                 )
                 onDrawBehind {
-                    drawRect(brush = topRightOrb)
-                    drawRect(brush = bottomLeftOrb)
+                    drawRect(brush = topOrb)
+                    drawRect(brush = bottomOrb)
                 }
             },
         content = content
@@ -73,9 +73,9 @@ fun LiquidGlassBackdrop(
 }
 
 /**
- * Single-pass GPU-cached Liquid Glass container crafted with translucent vertical gradient fill,
- * brushed silver/graphite specular border, and crisp top inner reflection hairline.
- * Zero real-time blur or offscreen shadow allocations for rock-solid 120Hz/144Hz scrolling.
+ * Single-pass GPU-cached iPhone-inspired Liquid Glass card using translucent vertical depth gradient,
+ * brushed 0.75dp silver specular hairline border, and crisp top edge light reflection.
+ * Zero real-time blur or heavy shadow render passes for rock-solid 120Hz/144Hz scrolling.
  */
 @Composable
 fun LiquidGlassCard(
@@ -89,11 +89,11 @@ fun LiquidGlassCard(
 ) {
     val sabColors = SabTheme.colors
     val topColor = containerTint ?: if (elevated) sabColors.glassElevatedTop else sabColors.glassTop
-    val bottomColor = containerTint?.copy(alpha = (containerTint.alpha * 0.84f).coerceIn(0f, 1f))
+    val bottomColor = containerTint?.copy(alpha = (containerTint.alpha * 0.86f).coerceIn(0f, 1f))
         ?: if (elevated) sabColors.glassElevatedBottom else sabColors.glassBottom
 
-    val borderStart = accentBorderColor?.copy(alpha = 0.72f) ?: sabColors.glassBorderHighlight
-    val borderEnd = accentBorderColor?.copy(alpha = 0.22f) ?: sabColors.glassBorderEdge
+    val borderStart = accentBorderColor?.copy(alpha = 0.65f) ?: sabColors.glassBorderHighlight
+    val borderEnd = accentBorderColor?.copy(alpha = 0.20f) ?: sabColors.glassBorderEdge
     val sheenColor = sabColors.glassSheen
 
     val baseModifier = modifier
@@ -106,7 +106,7 @@ fun LiquidGlassCard(
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
             )
-            val strokePx = 1.dp.toPx()
+            val strokePx = 0.75.dp.toPx()
             val topHighlight = Brush.horizontalGradient(
                 colors = listOf(Color.Transparent, sheenColor, Color.Transparent)
             )
@@ -122,7 +122,7 @@ fun LiquidGlassCard(
                     brush = topHighlight,
                     start = Offset(size.width * 0.08f, strokePx),
                     end = Offset(size.width * 0.92f, strokePx),
-                    strokeWidth = strokePx * 0.85f
+                    strokeWidth = strokePx * 0.9f
                 )
             }
         }
@@ -143,7 +143,7 @@ fun LiquidGlassCard(
 }
 
 /**
- * Lightweight rounded glass surface modifier for custom Box/Row layouts (e.g. search bar, nav dock, headers).
+ * Lightweight rounded glass surface modifier for custom Box/Row containers (search dock, nav capsule, headers).
  */
 @Composable
 fun Modifier.liquidGlassSurface(
@@ -155,8 +155,8 @@ fun Modifier.liquidGlassSurface(
     val shape = RoundedCornerShape(cornerRadius)
     val topColor = if (elevated) sabColors.glassElevatedTop else sabColors.glassTop
     val bottomColor = if (elevated) sabColors.glassElevatedBottom else sabColors.glassBottom
-    val borderStart = accentBorder?.copy(alpha = 0.72f) ?: sabColors.glassBorderHighlight
-    val borderEnd = accentBorder?.copy(alpha = 0.22f) ?: sabColors.glassBorderEdge
+    val borderStart = accentBorder?.copy(alpha = 0.65f) ?: sabColors.glassBorderHighlight
+    val borderEnd = accentBorder?.copy(alpha = 0.20f) ?: sabColors.glassBorderEdge
     val sheenColor = sabColors.glassSheen
 
     return this
@@ -169,7 +169,7 @@ fun Modifier.liquidGlassSurface(
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
             )
-            val strokePx = 1.dp.toPx()
+            val strokePx = 0.75.dp.toPx()
             val topHighlight = Brush.horizontalGradient(
                 colors = listOf(Color.Transparent, sheenColor, Color.Transparent)
             )
@@ -187,15 +187,14 @@ fun Modifier.liquidGlassSurface(
                     brush = topHighlight,
                     start = Offset(size.width * 0.08f, strokePx),
                     end = Offset(size.width * 0.92f, strokePx),
-                    strokeWidth = strokePx * 0.85f
+                    strokeWidth = strokePx * 0.9f
                 )
             }
         }
 }
 
 /**
- * Cohesive Liquid Glass modal dialog container replacing stock AlertDialog boxes across the app.
- * Preserves full light/dark glass contrast, crisp silver rim lighting, and clean action spacing.
+ * Cohesive monochrome Liquid Glass modal dialog container replacing default AlertDialog surfaces.
  */
 @Composable
 fun SabGlassDialog(

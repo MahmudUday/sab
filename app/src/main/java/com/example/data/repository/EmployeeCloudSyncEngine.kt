@@ -4,6 +4,8 @@ import com.example.data.local.EmployeeDao
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmployeeSyncAction
 import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.SectionProfileEntity
+import com.example.data.model.SectionSlot
 import com.example.data.remote.RemotePhotoRecord
 import com.example.data.remote.SupabaseConfig
 import com.example.data.remote.SupabaseDatabaseHealth
@@ -12,6 +14,9 @@ import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabaseHistoryRecord
 import com.example.data.remote.SupabasePhotoTransport
 import com.example.data.remote.SupabaseSchemaSql
+import com.example.data.remote.SupabaseSectionProfileRecord
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -59,6 +64,8 @@ data class CloudDirectorySyncReport(
     val pendingEmployeeQueueRemaining: Int = 0,
     val historyMigratedCount: Int = 0,
     val historyPulledCount: Int = 0,
+    val sectionProfilesSyncedCount: Int = 0,
+    val sectionProfilesTableAvailable: Boolean = true,
     val verificationPassed: Boolean = false,
     val verificationMessage: String = "",
     val errorMessage: String? = null,
@@ -93,6 +100,7 @@ class EmployeeCloudSyncEngine(
     suspend fun syncWithSupabase(
         isInitialInstallPull: Boolean = false,
         photoSyncSummary: PhotoSyncSummary? = null,
+        precheckedHealth: SupabaseDatabaseHealth? = null,
         onProgress: (CloudSyncProgress) -> Unit = {}
     ): CloudDirectorySyncReport =
         syncMutex.withLock {
@@ -129,30 +137,27 @@ class EmployeeCloudSyncEngine(
                 )
             }
 
-            onProgress(CloudSyncProgress("Checking Supabase", "Verifying PostgreSQL tables, RLS & Storage bucket...", 1, 6))
-            val health = transport.inspectDatabaseHealth().getOrElse { err ->
-                return@withLock CloudDirectorySyncReport(
-                    executedAt = now,
-                    isConfigured = true,
-                    pendingEmployeeQueueRemaining = pendingQueue.size,
-                    localEmployeesAfter = employeeDao.getAllEmployeesOnce().size,
-                    photoUploadedCount = photoUploaded,
-                    photoDeduplicatedCount = photoDeduplicated,
-                    photoFailedCount = photoFailedFromUpload,
-                    failedDetails = accumulatedErrors,
-                    errorMessage = err.message ?: "Failed to connect to Supabase.",
-                    summaryMessage = "Supabase check failed: ${err.message}"
-                )
+            val health = precheckedHealth ?: run {
+                onProgress(CloudSyncProgress("Checking Supabase", "Verifying PostgreSQL tables, RLS & Storage bucket...", 1, 6))
+                transport.inspectDatabaseHealth().getOrElse { err ->
+                    return@withLock CloudDirectorySyncReport(
+                        executedAt = now,
+                        isConfigured = true,
+                        pendingEmployeeQueueRemaining = pendingQueue.size,
+                        localEmployeesAfter = employeeDao.getAllEmployeesOnce().size,
+                        photoUploadedCount = photoUploaded,
+                        photoDeduplicatedCount = photoDeduplicated,
+                        photoFailedCount = photoFailedFromUpload,
+                        failedDetails = accumulatedErrors,
+                        errorMessage = err.message ?: "Failed to connect to Supabase.",
+                        summaryMessage = "Supabase check failed: ${err.message}"
+                    )
+                }
             }
 
             val bucketWarning = if (health.bucketMismatchDetected) {
                 "Secrets has SUPABASE_STORAGE_BUCKET='${health.configuredBucketRaw}'. App is targeting '${health.targetBucket}' automatically; update the Secret to 'employee-photos'."
             } else null
-
-            val bucketPhotosRes = transport.listBucketPhotos()
-            val bucketPhotos = bucketPhotosRes.getOrDefault(emptyList())
-            val effectiveBucketError = bucketPhotosRes.exceptionOrNull()?.message ?: health.storageError
-            val bucketOk = health.storageAccessible && bucketPhotosRes.isSuccess
 
             val permError = health.permissionErrorMessage
             if (permError != null) {
@@ -164,11 +169,11 @@ class EmployeeCloudSyncEngine(
                     permissionDenied = true,
                     missingTables = health.missingTables,
                     bucketMismatchWarning = bucketWarning,
-                    bucketAccessible = bucketOk,
-                    bucketError = effectiveBucketError,
+                    bucketAccessible = health.storageAccessible,
+                    bucketError = health.storageError,
                     targetBucket = health.targetBucket,
                     localEmployeesAfter = localCount,
-                    storagePhotosFoundCount = maxOf(health.storageObjectsFound, bucketPhotos.size),
+                    storagePhotosFoundCount = health.storageObjectsFound,
                     pendingEmployeeQueueRemaining = pendingQueue.size,
                     errorMessage = "Supabase permission/auth error ($permError). Verify SUPABASE_ANON_KEY in Secrets and run schema.sql GRANT/RLS statements in Supabase SQL Editor.",
                     summaryMessage = "Supabase permission or key error ($permError)."
@@ -184,13 +189,13 @@ class EmployeeCloudSyncEngine(
                     schemaHealthy = false,
                     missingTables = health.missingTables,
                     bucketMismatchWarning = bucketWarning,
-                    bucketAccessible = bucketOk,
-                    bucketError = effectiveBucketError,
+                    bucketAccessible = health.storageAccessible,
+                    bucketError = health.storageError,
                     targetBucket = health.targetBucket,
                     remoteEmployeesBefore = health.employeesTable.rowCountSampled,
                     remoteEmployeesAfter = health.employeesTable.rowCountSampled,
                     localEmployeesAfter = localCount,
-                    storagePhotosFoundCount = maxOf(health.storageObjectsFound, bucketPhotos.size),
+                    storagePhotosFoundCount = health.storageObjectsFound,
                     pendingEmployeeQueueRemaining = pendingQueue.size,
                     errorMessage = "Missing PostgreSQL table(s) in Supabase (PGRST205): $missingList. Run schema.sql in Supabase SQL Editor, then tap Sync Now.",
                     summaryMessage = "PostgreSQL tables missing ($missingList). Run SQL setup script to enable cloud sync."
@@ -233,9 +238,31 @@ class EmployeeCloudSyncEngine(
                 .filter { it.action == EmployeeSyncAction.UPSERT }
             val pendingUpsertKeys = pendingUpsertItems.map { normKey(it.employeeId) }.toSet()
 
-            // 2. Fetch authoritative cloud employees, history, and Storage + table photos
-            onProgress(CloudSyncProgress("Fetching Cloud State", "Reading remote employees, status history & photos...", 2, 6))
-            val remoteEmployees = transport.fetchAllEmployees().getOrElse { err ->
+            // 2. Fetch authoritative cloud employees, history, bucket photos, photo refs, and section profiles concurrently
+            onProgress(CloudSyncProgress("Fetching Cloud State", "Reading remote directory, history & photos...", 2, 6))
+            val (remoteEmployeesRes, remoteHistoryRes, bucketPhotosRes, tablePhotoRefsRes, remoteSectionsRes) = coroutineScope {
+                val empDef = async { transport.fetchAllEmployees() }
+                val histDef = async { transport.fetchAllStatusHistory() }
+                val bucketDef = async { transport.listBucketPhotos() }
+                val photoRefDef = async {
+                    runCatching { photoTransport.fetchRemotePhotoReferences() }
+                        .getOrElse { Result.failure(it) }
+                }
+                val sectionsDef = async { transport.fetchSectionProfiles() }
+                Tuple5(
+                    empDef.await(),
+                    histDef.await(),
+                    bucketDef.await(),
+                    photoRefDef.await(),
+                    sectionsDef.await()
+                )
+            }
+
+            val bucketPhotos = bucketPhotosRes.getOrDefault(emptyList())
+            val effectiveBucketError = bucketPhotosRes.exceptionOrNull()?.message ?: health.storageError
+            val bucketOk = health.storageAccessible && bucketPhotosRes.isSuccess
+
+            val remoteEmployees = remoteEmployeesRes.getOrElse { err ->
                 return@withLock CloudDirectorySyncReport(
                     executedAt = now,
                     isConfigured = true,
@@ -257,14 +284,11 @@ class EmployeeCloudSyncEngine(
                 )
             }
 
-            val remoteHistoryRes = transport.fetchAllStatusHistory()
             val remoteHistory = remoteHistoryRes.getOrDefault(emptyList())
             if (remoteHistoryRes.isFailure) {
                 accumulatedErrors.add("Status history fetch: ${remoteHistoryRes.exceptionOrNull()?.message}")
             }
 
-            val tablePhotoRefsRes = runCatching { photoTransport.fetchRemotePhotoReferences() }
-                .getOrElse { Result.failure(it) }
             val tablePhotoRefs = tablePhotoRefsRes.getOrDefault(emptyList())
 
             // Merge bucket Storage photos and employee_photos table references keyed by Employee ID
@@ -371,8 +395,6 @@ class EmployeeCloudSyncEngine(
                             candidateDequeueByKey[key] = local.employeeId
                         }
                     } else {
-                        // Read-only user: if cloud already has authoritative records and no local edits are pending,
-                        // remove stale bundled seed IDs that were deleted by the owner in Supabase.
                         if (isInitialInstallPull && remoteEmployees.isNotEmpty() && pendingQueue.isEmpty()) {
                             staleSeedIdsToRemove.add(local.employeeId)
                         } else if (matchedPhoto != null && local.remotePhotoUrl.isNullOrBlank()) {
@@ -518,7 +540,7 @@ class EmployeeCloudSyncEngine(
                 }
             }
 
-            // 3B. Pull remote-only employees (fresh reinstall recovery or added by owner on another device)
+            // 3B. Pull remote-only employees
             for (remote in remoteEmployees) {
                 val key = normKey(remote.employeeId)
                 if (key in deletedKeys || key in localByKey) continue
@@ -578,6 +600,55 @@ class EmployeeCloudSyncEngine(
                 .filter { historyKey(it.employeeId, it.changedAt, it.newStatus.name) !in localHistoryKeys }
                 .map { it.toEntity() }
 
+            // 4b. Reconcile Section Management leadership profiles cleanly (non-fatal if table not created yet)
+            val sectionTableMissing = remoteSectionsRes.exceptionOrNull()?.message
+                ?.contains("PGRST205_SECTION_PROFILES") == true
+            val sectionTableAvailable = remoteSectionsRes.isSuccess
+            var sectionSyncedCount = 0
+            if (sectionTableAvailable) {
+                val remoteSections = remoteSectionsRes.getOrDefault(emptyList())
+                    .associateBy { it.slotKey.lowercase(Locale.ROOT) }
+                val localSections = employeeDao.getSectionProfilesOnce()
+                    .associateBy { it.slotKey.lowercase(Locale.ROOT) }
+
+                val sectionPushes = mutableListOf<SupabaseSectionProfileRecord>()
+                val sectionLocalUpserts = mutableListOf<SectionProfileEntity>()
+
+                for (slot in SectionSlot.entries) {
+                    val key = slot.slotKey.lowercase(Locale.ROOT)
+                    val localSlot = localSections[key]
+                    val remoteSlot = remoteSections[key]
+                    when {
+                        remoteSlot != null && (localSlot == null || (!localSlot.pendingSync && remoteSlot.updatedAt > localSlot.updatedAt)) -> {
+                            val keepLocalPhoto = localSlot?.photoPath?.takeIf { localFileExists(it) }
+                            sectionLocalUpserts.add(
+                                remoteSlot.toEntity(
+                                    existingLocal = localSlot,
+                                    localPhotoPathToKeep = keepLocalPhoto
+                                )
+                            )
+                            sectionSyncedCount++
+                        }
+                        ownerWriteAllowed && localSlot != null && (localSlot.pendingSync || (remoteSlot == null && localSlot.isAssigned) || (remoteSlot != null && localSlot.updatedAt > remoteSlot.updatedAt)) -> {
+                            sectionPushes.add(SupabaseSectionProfileRecord.fromEntity(localSlot))
+                            sectionLocalUpserts.add(localSlot.copy(pendingSync = false))
+                        }
+                    }
+                }
+
+                if (ownerWriteAllowed && sectionPushes.isNotEmpty()) {
+                    val secPushRes = transport.upsertSectionProfiles(sectionPushes)
+                    if (secPushRes.isSuccess) {
+                        sectionSyncedCount += sectionPushes.size
+                        employeeDao.upsertSectionProfilesBatch(sectionLocalUpserts)
+                    }
+                } else if (sectionLocalUpserts.isNotEmpty()) {
+                    employeeDao.upsertSectionProfilesBatch(sectionLocalUpserts)
+                }
+            } else if (!sectionTableMissing && remoteSectionsRes.isFailure) {
+                accumulatedErrors.add("Section profiles fetch: ${remoteSectionsRes.exceptionOrNull()?.message}")
+            }
+
             // 5. Commit cloud writes ONLY when authenticated as Owner
             var migratedToCloud = 0
             var patchedRemoteFields = 0
@@ -633,7 +704,7 @@ class EmployeeCloudSyncEngine(
                 onProgress(
                     CloudSyncProgress(
                         stage = "Linking Photo URLs",
-                        detail = "Linking ${photoRefsToUpsertCloud.size} photo reference(s) in employee_photos...",
+                        detail = "Linking ${photoRefsToUpsertCloud.size} photo reference(s)...",
                         processed = photoRefsToUpsertCloud.size,
                         total = photoRefsToUpsertCloud.size
                     )
@@ -677,10 +748,18 @@ class EmployeeCloudSyncEngine(
                 }
             }
 
-            // 7. Post-upload verification read: never report false success
-            onProgress(CloudSyncProgress("Verifying Cloud Sync", "Re-reading Supabase records & photo links to verify sync...", 5, 6))
-            val verifyEmployeesRes = transport.fetchAllEmployees()
-            val verifyBucketRes = transport.listBucketPhotos()
+            // 7. Post-upload verification read: skip redundant fetch if nothing changed remotely and read is already fresh
+            onProgress(CloudSyncProgress("Verifying Cloud Sync", "Verifying Supabase records & photo links...", 5, 6))
+            val remoteMutationsApplied = migratedToCloud > 0 ||
+                patchedRemoteFields > 0 ||
+                pushedDeletes > 0 ||
+                photoUploaded > 0 ||
+                photoRefsToUpsertCloud.isNotEmpty()
+            val verifyEmployeesRes = if (remoteMutationsApplied) {
+                transport.fetchAllEmployees()
+            } else {
+                Result.success(remoteEmployees)
+            }
             val latestLocalEmployees = employeeDao.getAllEmployeesOnce()
             val queueRemaining = employeeDao.getPendingEmployeeSyncsOnce().size
 
@@ -688,7 +767,7 @@ class EmployeeCloudSyncEngine(
             var verificationMessage = ""
             var verifiedRemoteCount = remoteEmployees.size
             var verifiedCloudPhotoLinks = 0
-            var storageCountAfter = maxOf(health.storageObjectsFound, bucketPhotos.size)
+            val storageCountAfter = maxOf(health.storageObjectsFound, bucketPhotos.size)
 
             if (verifyEmployeesRes.isFailure) {
                 val vErr = verifyEmployeesRes.exceptionOrNull()?.message ?: "Unknown verification error"
@@ -698,8 +777,6 @@ class EmployeeCloudSyncEngine(
                 val remoteAfter = verifyEmployeesRes.getOrThrow()
                 verifiedRemoteCount = remoteAfter.size
                 val remoteAfterByKey = remoteAfter.associateBy { normKey(it.employeeId) }
-                val bucketAfter = verifyBucketRes.getOrElse { bucketPhotos }
-                storageCountAfter = maxOf(storageCountAfter, bucketAfter.size)
                 verifiedCloudPhotoLinks = remoteAfter.count { !it.photoUrl.isNullOrBlank() }
 
                 if (!ownerWriteAllowed) {
@@ -783,8 +860,8 @@ class EmployeeCloudSyncEngine(
                 readOnlyMode = !ownerWriteAllowed,
                 schemaHealthy = true,
                 bucketMismatchWarning = bucketWarning,
-                bucketAccessible = bucketOk && (verifyBucketRes.isSuccess || bucketPhotosRes.isSuccess),
-                bucketError = effectiveBucketError ?: verifyBucketRes.exceptionOrNull()?.message,
+                bucketAccessible = bucketOk,
+                bucketError = effectiveBucketError,
                 targetBucket = health.targetBucket,
                 remoteEmployeesBefore = remoteEmployees.size,
                 remoteEmployeesAfter = verifiedRemoteCount,
@@ -805,12 +882,22 @@ class EmployeeCloudSyncEngine(
                 pendingEmployeeQueueRemaining = queueRemaining,
                 historyMigratedCount = historyMigratedOk,
                 historyPulledCount = historyToPull.size,
+                sectionProfilesSyncedCount = sectionSyncedCount,
+                sectionProfilesTableAvailable = sectionTableAvailable,
                 verificationPassed = verificationPassed,
                 verificationMessage = verificationMessage,
                 errorMessage = topErrorMessage,
                 summaryMessage = headline
             )
         }
+
+    private data class Tuple5<A, B, C, D, E>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D,
+        val fifth: E
+    )
 
     private fun normKey(id: String): String = id.trim().lowercase(Locale.ROOT)
 

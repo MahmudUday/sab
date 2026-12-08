@@ -16,8 +16,8 @@ import androidx.compose.ui.unit.dp
 
 enum class ThemeMode(val label: String) {
     SYSTEM("System Default"),
-    DARK("AMOLED Dark"),
-    LIGHT("Clean Light");
+    DARK("AMOLED Black"),
+    LIGHT("Clean Silver Light");
 
     companion object {
         fun fromString(value: String?): ThemeMode {
@@ -40,8 +40,8 @@ data class SabSemanticColors(
     val glassBorderHighlight: Color,
     val glassBorderEdge: Color,
     val glassSheen: Color,
-    val ambientBlueOrb: Color,
-    val ambientCyanOrb: Color,
+    val ambientPrimaryOrb: Color,
+    val ambientSecondaryOrb: Color,
     val statusActive: Color,
     val statusActiveContainer: Color,
     val statusResigned: Color,
@@ -54,9 +54,9 @@ data class SabSemanticColors(
 
 private val DarkSemanticColors = SabSemanticColors(
     isDark = true,
-    accent = ElectricBlue,
-    accentSoft = ElectricBlueBright,
-    accentContainer = ElectricBlueContainerDark,
+    accent = PlatinumWhite,
+    accentSoft = MetallicSilver,
+    accentContainer = DarkAccentContainer,
     silver = DarkSilverText,
     glassTop = DarkGlassTop,
     glassBottom = DarkGlassBottom,
@@ -65,8 +65,8 @@ private val DarkSemanticColors = SabSemanticColors(
     glassBorderHighlight = DarkGlassBorderHighlight,
     glassBorderEdge = DarkGlassBorderEdge,
     glassSheen = DarkGlassSheen,
-    ambientBlueOrb = DarkAmbientBlueOrb,
-    ambientCyanOrb = DarkAmbientCyanOrb,
+    ambientPrimaryOrb = DarkAmbientPrimaryOrb,
+    ambientSecondaryOrb = DarkAmbientSecondaryOrb,
     statusActive = DarkStatusActive,
     statusActiveContainer = DarkStatusActiveContainer,
     statusResigned = DarkStatusResigned,
@@ -79,9 +79,9 @@ private val DarkSemanticColors = SabSemanticColors(
 
 private val LightSemanticColors = SabSemanticColors(
     isDark = false,
-    accent = ProBlue,
-    accentSoft = ProBlueVibrant,
-    accentContainer = LightBlueContainer,
+    accent = ObsidianInk,
+    accentSoft = CharcoalSilver,
+    accentContainer = LightAccentContainer,
     silver = LightSilverText,
     glassTop = LightGlassTop,
     glassBottom = LightGlassBottom,
@@ -90,8 +90,8 @@ private val LightSemanticColors = SabSemanticColors(
     glassBorderHighlight = LightGlassBorderHighlight,
     glassBorderEdge = LightGlassBorderEdge,
     glassSheen = LightGlassSheen,
-    ambientBlueOrb = LightAmbientBlueOrb,
-    ambientCyanOrb = LightAmbientCyanOrb,
+    ambientPrimaryOrb = LightAmbientPrimaryOrb,
+    ambientSecondaryOrb = LightAmbientSecondaryOrb,
     statusActive = LightStatusActive,
     statusActiveContainer = LightStatusActiveContainer,
     statusResigned = LightStatusResigned,
@@ -112,11 +112,11 @@ object SabTheme {
 }
 
 private val SabAmoledColorScheme = darkColorScheme(
-    primary = ElectricBlue,
-    onPrimary = Color.White,
-    primaryContainer = ElectricBlueContainerDark,
-    onPrimaryContainer = ElectricBlueBright,
-    secondary = ElectricBlueBright,
+    primary = PlatinumWhite,
+    onPrimary = Color(0xFF09090B),
+    primaryContainer = DarkAccentContainer,
+    onPrimaryContainer = PlatinumWhite,
+    secondary = MetallicSilver,
     onSecondary = AmoledBlack,
     secondaryContainer = DarkSurfaceElevated,
     onSecondaryContainer = DarkTextPrimary,
@@ -138,17 +138,17 @@ private val SabAmoledColorScheme = darkColorScheme(
     outline = DarkOutlineIndustrial,
     outlineVariant = DarkOutlineSubtle,
     error = DarkStatusTerminated,
-    onError = DarkTextPrimary,
+    onError = Color(0xFF09090B),
     errorContainer = DarkStatusTerminatedContainer,
     onErrorContainer = DarkStatusTerminated
 )
 
 private val SabLightColorScheme = lightColorScheme(
-    primary = ProBlue,
+    primary = ObsidianInk,
     onPrimary = Color.White,
-    primaryContainer = LightBlueContainer,
-    onPrimaryContainer = ProBlue,
-    secondary = ProBlueVibrant,
+    primaryContainer = LightAccentContainer,
+    onPrimaryContainer = ObsidianInk,
+    secondary = CharcoalSilver,
     onSecondary = Color.White,
     secondaryContainer = LightSurfaceElevated,
     onSecondaryContainer = LightTextPrimary,
@@ -176,10 +176,10 @@ private val SabLightColorScheme = lightColorScheme(
 )
 
 val SabShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable

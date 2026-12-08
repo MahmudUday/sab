@@ -14,6 +14,8 @@ import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncAction
 import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.SectionProfileEntity
+import com.example.data.model.SectionSlot
 import com.example.data.model.StatusHistoryEntity
 import com.example.data.local.SettingsDataStore
 import com.example.data.remote.HttpUrlConnectionSupabaseAuthClient
@@ -25,6 +27,7 @@ import com.example.data.remote.SupabaseAuthTransport
 import com.example.data.remote.SupabaseConfig
 import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabasePhotoTransport
+import com.example.data.remote.SupabaseSectionProfileRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -106,6 +109,8 @@ class EmployeeRepository(
     val allEmployees: Flow<List<EmployeeEntity>> = employeeDao.getAllEmployees()
     val pendingPhotoSyncs: Flow<List<PendingPhotoSyncEntity>> = employeeDao.observePendingPhotoSyncs()
     val pendingEmployeeSyncs: Flow<List<PendingEmployeeSyncEntity>> = employeeDao.observePendingEmployeeSyncs()
+    val sectionProfiles: Flow<List<SectionProfileEntity>> = employeeDao.observeSectionProfiles()
+    val recentStatusChanges: Flow<List<StatusHistoryEntity>> = employeeDao.observeRecentStatusChanges(12)
 
     private val photoSyncEngine = PhotoSyncEngine(
         employeeDao = employeeDao,
@@ -128,6 +133,112 @@ class EmployeeRepository(
 
     fun observeStatusHistory(employeeId: String): Flow<List<StatusHistoryEntity>> =
         employeeDao.observeStatusHistory(employeeId)
+
+    suspend fun ensureDefaultSectionSlots() = withContext(Dispatchers.IO) {
+        employeeDao.insertSectionProfilesIgnore(SectionSlot.defaultEmptyProfiles())
+    }
+
+    suspend fun saveSectionProfile(
+        slot: SectionSlot,
+        fullName: String,
+        designation: String,
+        department: String,
+        contactInfo: String,
+        remarks: String,
+        pendingPhotoUri: Uri? = null,
+        removeExistingPhoto: Boolean = false
+    ): Result<SectionProfileEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureDefaultSectionSlots()
+            val existing = employeeDao.getSectionProfile(slot.slotKey)
+                ?: SectionProfileEntity(
+                    slotKey = slot.slotKey,
+                    slotTitle = slot.slotTitle,
+                    displayOrder = slot.displayOrder
+                )
+            val now = System.currentTimeMillis()
+            val oldPhotoPath = existing.photoPath
+
+            var finalPhotoPath = existing.photoPath?.takeIf { File(it).exists() }
+            var finalPhotoHash = existing.photoHash
+            var finalRemoteUrl = existing.remotePhotoUrl
+            var finalSyncStatus = existing.photoSyncStatus
+            var finalPhotoUpdatedAt = existing.photoUpdatedAt
+
+            when {
+                pendingPhotoUri != null -> {
+                    val processed = PhotoImageProcessor.processAndSaveFromUri(
+                        context = context,
+                        employeeId = "section_${slot.slotKey}",
+                        sourceUri = pendingPhotoUri,
+                        photoDir = photoStorageDir()
+                    ) ?: error("Could not process selected photo.")
+                    finalPhotoPath = processed.file.absolutePath
+                    finalPhotoHash = processed.sha256Hex
+                    finalRemoteUrl = null
+                    finalSyncStatus = PhotoSyncStatus.PENDING_UPLOAD
+                    finalPhotoUpdatedAt = now
+                }
+                removeExistingPhoto -> {
+                    finalPhotoPath = null
+                    finalPhotoHash = null
+                    finalRemoteUrl = null
+                    finalSyncStatus = PhotoSyncStatus.NONE
+                    finalPhotoUpdatedAt = now
+                }
+            }
+
+            var updated = existing.copy(
+                slotTitle = slot.slotTitle,
+                displayOrder = slot.displayOrder,
+                fullName = fullName.trim(),
+                designation = designation.trim(),
+                department = department.trim(),
+                contactInfo = contactInfo.trim(),
+                remarks = remarks.trim(),
+                photoPath = finalPhotoPath,
+                photoHash = finalPhotoHash,
+                remotePhotoUrl = finalRemoteUrl,
+                photoSyncStatus = finalSyncStatus,
+                photoUpdatedAt = finalPhotoUpdatedAt,
+                updatedAt = now,
+                pendingSync = true
+            )
+
+            // Save locally first so offline edits never lose user input
+            employeeDao.upsertSectionProfile(updated)
+            if (oldPhotoPath != null && oldPhotoPath != finalPhotoPath && !isFileReferencedByAnyEmployee(oldPhotoPath)) {
+                runCatching { File(oldPhotoPath).delete() }
+            }
+
+            // If Owner is online & Supabase is configured, push photo + metadata right away
+            if (cachedOwnerSession != null && isNetworkConnected() && supabaseEmployeeClient.isConfigured()) {
+                ensureFreshOwnerSession()
+                if (finalPhotoPath != null && finalPhotoHash != null && finalRemoteUrl == null) {
+                    val file = File(finalPhotoPath)
+                    if (file.exists()) {
+                        val objectPath = SupabaseConfig.buildSectionObjectPath(slot.slotKey, finalPhotoHash)
+                        val uploadRes = supabaseClient.uploadPhoto(objectPath, file.readBytes())
+                        if (uploadRes.isSuccess) {
+                            updated = updated.copy(
+                                remotePhotoUrl = uploadRes.getOrThrow(),
+                                photoSyncStatus = PhotoSyncStatus.SYNCED
+                            )
+                            employeeDao.upsertSectionProfile(updated)
+                        }
+                    }
+                }
+                val pushRes = supabaseEmployeeClient.upsertSectionProfiles(
+                    listOf(SupabaseSectionProfileRecord.fromEntity(updated))
+                )
+                if (pushRes.isSuccess) {
+                    updated = updated.copy(pendingSync = false)
+                    employeeDao.upsertSectionProfile(updated)
+                }
+            }
+            updated
+        }
+    }
 
     fun isSupabaseConfigured(): Boolean = supabaseClient.isConfigured()
 
@@ -829,6 +940,7 @@ class EmployeeRepository(
         onProgress: (CloudSyncProgress) -> Unit = {}
     ): CloudDirectorySyncReport = withContext(Dispatchers.IO) {
         ensureFreshOwnerSession()
+        ensureDefaultSectionSlots()
         if (!supabaseEmployeeClient.isConfigured() || !isNetworkConnected()) {
             return@withContext cloudSyncEngine.syncWithSupabase(
                 isInitialInstallPull = isInitialInstallPull,
@@ -842,6 +954,7 @@ class EmployeeRepository(
         if (health == null || health.permissionErrorMessage != null || !health.isSchemaHealthy) {
             return@withContext cloudSyncEngine.syncWithSupabase(
                 isInitialInstallPull = isInitialInstallPull,
+                precheckedHealth = health,
                 onProgress = onProgress
             )
         }
@@ -857,9 +970,31 @@ class EmployeeRepository(
             )
         }
 
+        // Upload any pending Section Management photos if Owner is signed in
+        if (cachedOwnerSession != null) {
+            val sectionPendingPhotos = employeeDao.getSectionProfilesOnce()
+                .filter { !it.photoPath.isNullOrBlank() && !it.photoHash.isNullOrBlank() && it.remotePhotoUrl.isNullOrBlank() }
+            sectionPendingPhotos.forEach { slot ->
+                val localFile = File(slot.photoPath!!)
+                if (localFile.exists() && localFile.length() > 0L) {
+                    val objectPath = SupabaseConfig.buildSectionObjectPath(slot.slotKey, slot.photoHash!!)
+                    supabaseClient.uploadPhoto(objectPath, localFile.readBytes()).onSuccess { url ->
+                        employeeDao.upsertSectionProfile(
+                            slot.copy(
+                                remotePhotoUrl = url,
+                                photoSyncStatus = PhotoSyncStatus.SYNCED,
+                                pendingSync = true
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
         val report = cloudSyncEngine.syncWithSupabase(
             isInitialInstallPull = isInitialInstallPull,
             photoSyncSummary = photoUploadSummary,
+            precheckedHealth = health,
             onProgress = onProgress
         )
 
@@ -883,6 +1018,7 @@ class EmployeeRepository(
                 verificationPassed = report.verificationPassed && recovery.failedCount == 0 && combinedErrors.isEmpty(),
                 errorMessage = report.errorMessage ?: recovery.failedItems.firstOrNull()
             )
+            settingsStore?.setLastCloudSyncTimestamp(finalReport.executedAt)
         }
         onProgress(
             CloudSyncProgress(
@@ -1213,12 +1349,13 @@ class EmployeeRepository(
     suspend fun pruneOrphanPhotoFiles(): Int = withContext(Dispatchers.IO) {
         val activePaths = employeeDao.getAllEmployeesOnce()
             .mapNotNull { it.photoPath }
-            .toSet()
+            .toSet() + employeeDao.getSectionProfilesOnce().mapNotNull { it.photoPath }
         pruneOrphanPhotoFilesInternal(activePaths)
     }
 
     private suspend fun isFileReferencedByAnyEmployee(path: String): Boolean {
-        return employeeDao.getAllEmployeesOnce().any { it.photoPath == path }
+        return employeeDao.getAllEmployeesOnce().any { it.photoPath == path } ||
+            employeeDao.getSectionProfilesOnce().any { it.photoPath == path }
     }
 
     private fun pruneOrphanPhotoFilesInternal(referencedPaths: Set<String>): Int {

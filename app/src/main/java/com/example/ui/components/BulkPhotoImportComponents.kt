@@ -74,7 +74,7 @@ import com.example.data.repository.DuplicatePhotoItem
 import com.example.data.repository.InvalidPhotoItem
 import com.example.data.repository.MatchedPhotoCandidate
 import com.example.data.repository.UnmatchedPhotoItem
-import com.example.ui.theme.SabMonoBadgeStyle
+import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.BulkPhotoImportUiState
 
@@ -859,7 +859,7 @@ private fun MatchedPreviewRow(candidate: MatchedPhotoCandidate) {
             ) {
                 Text(
                     text = if (candidate.hasExistingPhoto) "HAS PHOTO" else "NEW",
-                    style = SabMonoBadgeStyle,
+                    style = SabNumericBadgeStyle,
                     fontWeight = FontWeight.SemiBold,
                     color = if (candidate.hasExistingPhoto) {
                         sabColors.verificationAmber

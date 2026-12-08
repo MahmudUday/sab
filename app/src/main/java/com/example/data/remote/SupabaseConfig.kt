@@ -96,6 +96,12 @@ object SupabaseConfig {
         return "employees/$safeId/$shortHash.jpg"
     }
 
+    fun buildSectionObjectPath(slotKey: String, sha256Hex: String): String {
+        val safeKey = slotKey.trim().replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val shortHash = sha256Hex.take(12).ifBlank { "photo" }
+        return "sections/$safeKey/$shortHash.jpg"
+    }
+
     fun buildPublicObjectUrl(
         objectPath: String,
         bucketName: String = DEFAULT_PHOTO_BUCKET

@@ -18,6 +18,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class AppPreferences(
     val lastBackupTimestamp: Long = 0L,
+    val lastCloudSyncTimestamp: Long = 0L,
     val backupReminderDays: Int = 7,
     val isManagementModeEnabled: Boolean = false,
     val hasSeededInitialRoster: Boolean = false,
@@ -30,6 +31,7 @@ data class AppPreferences(
 class SettingsDataStore(private val context: Context) {
     private object Keys {
         val LAST_BACKUP_TIMESTAMP = longPreferencesKey("last_backup_timestamp")
+        val LAST_CLOUD_SYNC_TIMESTAMP = longPreferencesKey("last_cloud_sync_timestamp")
         val BACKUP_REMINDER_DAYS = intPreferencesKey("backup_reminder_days")
         val MANAGEMENT_MODE = booleanPreferencesKey("management_mode_enabled")
         val INITIAL_ROSTER_SEEDED = booleanPreferencesKey("initial_roster_seeded_v1")
@@ -59,6 +61,7 @@ class SettingsDataStore(private val context: Context) {
         }
         AppPreferences(
             lastBackupTimestamp = prefs[Keys.LAST_BACKUP_TIMESTAMP] ?: 0L,
+            lastCloudSyncTimestamp = prefs[Keys.LAST_CLOUD_SYNC_TIMESTAMP] ?: 0L,
             backupReminderDays = prefs[Keys.BACKUP_REMINDER_DAYS] ?: 7,
             isManagementModeEnabled = (prefs[Keys.MANAGEMENT_MODE] ?: false) && session != null,
             hasSeededInitialRoster = prefs[Keys.INITIAL_ROSTER_SEEDED] ?: false,
@@ -72,6 +75,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setLastBackupTimestamp(timestamp: Long) {
         context.dataStore.edit { prefs ->
             prefs[Keys.LAST_BACKUP_TIMESTAMP] = timestamp
+        }
+    }
+
+    suspend fun setLastCloudSyncTimestamp(timestamp: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LAST_CLOUD_SYNC_TIMESTAMP] = timestamp
         }
     }
 

@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -83,6 +86,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DirectoryScreen
 import com.example.ui.screens.EmployeeProfileScreen
 import com.example.ui.screens.FormerEmployeesScreen
+import com.example.ui.screens.SectionManagementScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.BulkPhotoImportUiState
@@ -95,9 +99,13 @@ import java.util.Locale
 
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_DIRECTORY = "directory"
+const val ROUTE_SECTIONS = "sections"
 const val ROUTE_FORMER = "former"
 const val ROUTE_SETTINGS = "settings"
-const val ROUTE_PROFILE = "profile/{employeeId}"
+const val ROUTE_PROFILE = "profile/{employeeId}?source={source}"
+
+private fun buildProfileRoute(employeeId: String, source: String = "all"): String =
+    "profile/${Uri.encode(employeeId)}?source=$source"
 
 private data class TopLevelDestination(
     val route: String,
@@ -109,6 +117,7 @@ private data class TopLevelDestination(
 private val topLevelDestinations = listOf(
     TopLevelDestination(ROUTE_DIRECTORY, "Search", Icons.Filled.Search, Icons.Outlined.Search),
     TopLevelDestination(ROUTE_DASHBOARD, "Overview", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
+    TopLevelDestination(ROUTE_SECTIONS, "Sections", Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts),
     TopLevelDestination(ROUTE_FORMER, "Former", Icons.Filled.History, Icons.Outlined.History),
     TopLevelDestination(ROUTE_SETTINGS, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
 )
@@ -230,8 +239,9 @@ fun SabAppRoot(
                     if (event.renamedFromId != null &&
                         navController.currentBackStackEntry?.destination?.route == ROUTE_PROFILE
                     ) {
+                        val currentSource = navController.currentBackStackEntry?.arguments?.getString("source") ?: "all"
                         navController.popBackStack()
-                        navController.navigate("profile/${Uri.encode(event.savedId)}") {
+                        navController.navigate(buildProfileRoute(event.savedId, currentSource)) {
                             launchSingleTop = true
                         }
                     }
@@ -307,7 +317,7 @@ fun SabAppRoot(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(1.dp)
+                                .height(0.75.dp)
                                 .background(hairlineBrush)
                         )
                         NavigationBar(
@@ -329,12 +339,15 @@ fun SabAppRoot(
                                     label = {
                                         Text(
                                             text = dest.label,
-                                            style = MaterialTheme.typography.labelSmall
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = sabColors.accentSoft,
-                                        selectedTextColor = sabColors.accentSoft,
+                                        selectedIconColor = sabColors.accent,
+                                        selectedTextColor = sabColors.accent,
                                         indicatorColor = sabColors.accentContainer,
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -379,12 +392,15 @@ fun SabAppRoot(
                                     label = {
                                         Text(
                                             text = dest.label,
-                                            style = MaterialTheme.typography.labelSmall
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = sabColors.accentSoft,
-                                        selectedTextColor = sabColors.accentSoft,
+                                        selectedIconColor = sabColors.accent,
+                                        selectedTextColor = sabColors.accent,
                                         indicatorColor = sabColors.accentContainer,
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -396,7 +412,7 @@ fun SabAppRoot(
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .width(1.dp)
+                                .width(0.75.dp)
                                 .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                         )
                     }
@@ -420,7 +436,7 @@ fun SabAppRoot(
                                 onDesignationFilterChange = viewModel::setDesignationFilter,
                                 onClearFilters = viewModel::clearAllFilters,
                                 onEmployeeClick = { empId ->
-                                    navController.navigate("profile/${Uri.encode(empId)}")
+                                    navController.navigate(buildProfileRoute(empId, "directory"))
                                 },
                                 onQuickEditEmployee = ::openEditDialog,
                                 onAddEmployeeClick = ::openAddDialog
@@ -441,8 +457,13 @@ fun SabAppRoot(
                                     viewModel.setDesignationFilter(designation)
                                     navigateTopLevel(ROUTE_DIRECTORY)
                                 },
+                                onNavigateToSections = { navigateTopLevel(ROUTE_SECTIONS) },
+                                onOpenCloudSync = {
+                                    showCloudDirectorySyncDialog = true
+                                    viewModel.syncDirectoryWithCloud(showFeedback = false)
+                                },
                                 onEmployeeClick = { empId ->
-                                    navController.navigate("profile/${Uri.encode(empId)}")
+                                    navController.navigate(buildProfileRoute(empId, "all"))
                                 },
                                 onQuickEditEmployee = ::openEditDialog,
                                 onBackupNowClick = {
@@ -452,12 +473,24 @@ fun SabAppRoot(
                             )
                         }
 
+                        composable(ROUTE_SECTIONS) {
+                            SectionManagementScreen(
+                                uiState = uiState,
+                                onTitleTap = viewModel::onAppTitleTapped,
+                                onOpenOwnerSignIn = {
+                                    viewModel.requestOwnerSignIn("Sign in as Owner to edit Section Leadership profiles.")
+                                },
+                                onUnlockManagementMode = { viewModel.setManagementMode(true) },
+                                onSaveSectionProfile = viewModel::saveSectionProfile
+                            )
+                        }
+
                         composable(ROUTE_FORMER) {
                             FormerEmployeesScreen(
                                 uiState = uiState,
                                 onTitleTap = viewModel::onAppTitleTapped,
                                 onEmployeeClick = { empId ->
-                                    navController.navigate("profile/${Uri.encode(empId)}")
+                                    navController.navigate(buildProfileRoute(empId, "former"))
                                 },
                                 onQuickEditEmployee = ::openEditDialog,
                                 onRestoreEmployee = { employee ->
@@ -517,7 +550,13 @@ fun SabAppRoot(
 
                         composable(
                             route = ROUTE_PROFILE,
-                            arguments = listOf(navArgument("employeeId") { type = NavType.StringType }),
+                            arguments = listOf(
+                                navArgument("employeeId") { type = NavType.StringType },
+                                navArgument("source") {
+                                    type = NavType.StringType
+                                    defaultValue = "all"
+                                }
+                            ),
                             enterTransition = {
                                 slideIntoContainer(
                                     towards = AnimatedContentTransitionScope.SlideDirection.Start,
@@ -533,14 +572,32 @@ fun SabAppRoot(
                         ) { backStackEntry ->
                             val rawId = backStackEntry.arguments?.getString("employeeId").orEmpty()
                             val decodedId = Uri.decode(rawId)
-                            val employee by viewModel.observeEmployee(decodedId).collectAsStateWithLifecycle()
-                            val statusHistory by viewModel.observeStatusHistory(decodedId).collectAsStateWithLifecycle()
+                            val source = backStackEntry.arguments?.getString("source") ?: "all"
+                            val fallbackEmployee by viewModel.observeEmployee(decodedId).collectAsStateWithLifecycle()
+
+                            val employeesInOrder = remember(
+                                source,
+                                uiState.filteredEmployees,
+                                uiState.formerEmployees,
+                                uiState.allEmployees
+                            ) {
+                                when (source) {
+                                    "directory" -> uiState.filteredEmployees
+                                    "former" -> uiState.formerEmployees
+                                    else -> uiState.allEmployees
+                                }
+                            }
 
                             EmployeeProfileScreen(
-                                employee = employee,
-                                statusHistory = statusHistory,
+                                employeesInOrder = employeesInOrder,
+                                initialEmployeeId = decodedId,
+                                fallbackEmployee = fallbackEmployee,
+                                statusHistoryProvider = viewModel::observeStatusHistory,
                                 isManagementMode = uiState.isManagementMode,
                                 onBack = { navController.popBackStack() },
+                                onPrefetchAdjacent = { list ->
+                                    viewModel.prefetchEmployeePhotos(context, list)
+                                },
                                 onEditClick = ::openEditDialog,
                                 onPhotoSelected = viewModel::updateEmployeePhoto,
                                 onRemovePhoto = viewModel::removeEmployeePhoto,

@@ -233,6 +233,50 @@ CREATE POLICY sab_status_history_owner_delete ON public.status_history
     FOR DELETE TO authenticated
     USING (public.is_directory_owner());
 
+-- 3b. Section Management fixed leadership profiles (Chinese Boss 01, Chinese Boss 02, Supervisor)
+CREATE TABLE IF NOT EXISTS public.section_profiles (
+    slot_key TEXT PRIMARY KEY,
+    slot_title TEXT NOT NULL,
+    display_order INT NOT NULL DEFAULT 1,
+    full_name TEXT NOT NULL DEFAULT '',
+    designation TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT '',
+    contact_info TEXT NOT NULL DEFAULT '',
+    remarks TEXT NOT NULL DEFAULT '',
+    photo_url TEXT,
+    photo_storage_path TEXT,
+    photo_hash TEXT,
+    photo_updated_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0
+);
+
+ALTER TABLE public.section_profiles ENABLE ROW LEVEL SECURITY;
+
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.section_profiles FROM anon;
+GRANT SELECT ON TABLE public.section_profiles TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.section_profiles TO authenticated;
+
+DROP POLICY IF EXISTS sab_section_profiles_public_read ON public.section_profiles;
+CREATE POLICY sab_section_profiles_public_read ON public.section_profiles
+    FOR SELECT TO anon, authenticated
+    USING (true);
+
+DROP POLICY IF EXISTS sab_section_profiles_owner_insert ON public.section_profiles;
+CREATE POLICY sab_section_profiles_owner_insert ON public.section_profiles
+    FOR INSERT TO authenticated
+    WITH CHECK (public.is_directory_owner());
+
+DROP POLICY IF EXISTS sab_section_profiles_owner_update ON public.section_profiles;
+CREATE POLICY sab_section_profiles_owner_update ON public.section_profiles
+    FOR UPDATE TO authenticated
+    USING (public.is_directory_owner())
+    WITH CHECK (public.is_directory_owner());
+
+DROP POLICY IF EXISTS sab_section_profiles_owner_delete ON public.section_profiles;
+CREATE POLICY sab_section_profiles_owner_delete ON public.section_profiles
+    FOR DELETE TO authenticated
+    USING (public.is_directory_owner());
+
 -- 7. Canonical Storage bucket "employee-photos": public SELECT, owner-only INSERT/UPDATE/DELETE
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('employee-photos', 'employee-photos', true)

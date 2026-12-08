@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.LiquidGlassCard
-import com.example.ui.theme.SabMonoBadgeStyle
+import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
 import kotlinx.coroutines.delay
 
@@ -48,19 +48,19 @@ fun SplashScreen(
 
     val contentAlpha by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "splash_alpha"
     )
 
     val progress by animateFloatAsState(
-        targetValue = if (started) 1f else 0.14f,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        targetValue = if (started) 1f else 0.18f,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
         label = "splash_progress"
     )
 
     LaunchedEffect(Unit) {
         started = true
-        delay(540L)
+        delay(320L)
         onFinished()
     }
 
@@ -78,7 +78,7 @@ fun SplashScreen(
             LiquidGlassCard(
                 shape = RoundedCornerShape(24.dp),
                 elevated = true,
-                accentBorderColor = sabColors.silver.copy(alpha = 0.5f)
+                accentBorderColor = sabColors.silver.copy(alpha = 0.45f)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_launcher_art_1796179028768),
@@ -104,8 +104,8 @@ fun SplashScreen(
 
             Text(
                 text = "EMPLOYEE DIRECTORY",
-                style = SabMonoBadgeStyle,
-                color = sabColors.accentSoft
+                style = SabNumericBadgeStyle,
+                color = sabColors.silver
             )
 
             Spacer(modifier = Modifier.height(22.dp))

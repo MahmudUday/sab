@@ -77,7 +77,7 @@ import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.liquidGlassSurface
-import com.example.ui.theme.SabMonoBadgeStyle
+import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryUiState
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -326,7 +326,7 @@ fun DirectoryScreen(
                 ) {
                     Text(
                         text = "${uiState.filteredEmployees.size} MATCHING RESULT(S)",
-                        style = SabMonoBadgeStyle,
+                        style = SabNumericBadgeStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(
@@ -468,7 +468,7 @@ private fun DirectoryFilterChip(
         },
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(
-            width = 1.dp,
+            width = 0.75.dp,
             color = if (selected) {
                 sabColors.accent.copy(alpha = 0.65f)
             } else {
@@ -476,10 +476,10 @@ private fun DirectoryFilterChip(
             }
         ),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             selectedContainerColor = sabColors.accentContainer,
-            selectedLabelColor = sabColors.accentSoft
+            selectedLabelColor = sabColors.accent
         ),
         modifier = Modifier.testTag(testTag)
     )

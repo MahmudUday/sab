@@ -624,7 +624,10 @@ fun ImportPreviewDialog(
             Button(
                 onClick = onMergeSkipDuplicates,
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = sabColors.accent),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("import_merge_button")

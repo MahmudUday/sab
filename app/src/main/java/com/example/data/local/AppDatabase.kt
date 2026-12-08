@@ -10,6 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
+import com.example.data.model.SectionProfileEntity
 import com.example.data.model.StatusHistoryEntity
 
 @Database(
@@ -17,9 +18,10 @@ import com.example.data.model.StatusHistoryEntity
         EmployeeEntity::class,
         StatusHistoryEntity::class,
         PendingPhotoSyncEntity::class,
-        PendingEmployeeSyncEntity::class
+        PendingEmployeeSyncEntity::class,
+        SectionProfileEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(EmployeeConverters::class)
@@ -94,6 +96,33 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `section_profiles` (
+                        `slotKey` TEXT NOT NULL,
+                        `slotTitle` TEXT NOT NULL,
+                        `displayOrder` INTEGER NOT NULL,
+                        `fullName` TEXT NOT NULL,
+                        `designation` TEXT NOT NULL,
+                        `department` TEXT NOT NULL,
+                        `contactInfo` TEXT NOT NULL,
+                        `remarks` TEXT NOT NULL,
+                        `photoPath` TEXT,
+                        `photoHash` TEXT,
+                        `remotePhotoUrl` TEXT,
+                        `photoSyncStatus` TEXT NOT NULL DEFAULT 'NONE',
+                        `photoUpdatedAt` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAt` INTEGER NOT NULL DEFAULT 0,
+                        `pendingSync` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`slotKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -101,7 +130,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "sab_electroplaters_directory.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

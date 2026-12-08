@@ -3,6 +3,8 @@ package com.example.data.remote
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.SectionProfileEntity
+import com.example.data.model.SectionSlot
 import com.example.data.model.StatusHistoryEntity
 import java.net.HttpURLConnection
 import java.net.URL
@@ -164,6 +166,75 @@ data class SupabaseDatabaseHealth(
         get() = employeesTable.exists && employeePhotosTable.exists && statusHistoryTable.exists
 }
 
+data class SupabaseSectionProfileRecord(
+    val slotKey: String,
+    val slotTitle: String,
+    val displayOrder: Int,
+    val fullName: String = "",
+    val designation: String = "",
+    val department: String = "",
+    val contactInfo: String = "",
+    val remarks: String = "",
+    val photoUrl: String? = null,
+    val photoStoragePath: String? = null,
+    val photoHash: String? = null,
+    val photoUpdatedAt: Long = 0L,
+    val updatedAt: Long = 0L
+) {
+    fun toEntity(
+        existingLocal: SectionProfileEntity? = null,
+        localPhotoPathToKeep: String? = null
+    ): SectionProfileEntity {
+        val canonicalSlot = SectionSlot.fromKey(slotKey)
+        val hasCloudUrl = !photoUrl.isNullOrBlank()
+        val syncStatus = when {
+            hasCloudUrl -> PhotoSyncStatus.SYNCED
+            existingLocal != null -> existingLocal.photoSyncStatus
+            else -> PhotoSyncStatus.NONE
+        }
+        return SectionProfileEntity(
+            slotKey = canonicalSlot?.slotKey ?: slotKey.trim(),
+            slotTitle = canonicalSlot?.slotTitle ?: slotTitle.ifBlank { slotKey },
+            displayOrder = canonicalSlot?.displayOrder ?: displayOrder,
+            fullName = fullName,
+            designation = designation,
+            department = department,
+            contactInfo = contactInfo,
+            remarks = remarks,
+            photoPath = localPhotoPathToKeep,
+            photoHash = photoHash ?: existingLocal?.photoHash,
+            remotePhotoUrl = photoUrl ?: existingLocal?.remotePhotoUrl,
+            photoSyncStatus = syncStatus,
+            photoUpdatedAt = if (photoUpdatedAt > 0L) photoUpdatedAt else (existingLocal?.photoUpdatedAt ?: 0L),
+            updatedAt = updatedAt,
+            pendingSync = false
+        )
+    }
+
+    companion object {
+        fun fromEntity(entity: SectionProfileEntity): SupabaseSectionProfileRecord {
+            val resolvedStoragePath = entity.photoHash?.takeIf { it.isNotBlank() }?.let {
+                SupabaseConfig.buildSectionObjectPath(entity.slotKey, it)
+            }
+            return SupabaseSectionProfileRecord(
+                slotKey = entity.slotKey.trim(),
+                slotTitle = entity.slotTitle.trim(),
+                displayOrder = entity.displayOrder,
+                fullName = entity.fullName.trim(),
+                designation = entity.designation.trim(),
+                department = entity.department.trim(),
+                contactInfo = entity.contactInfo.trim(),
+                remarks = entity.remarks.trim(),
+                photoUrl = entity.remotePhotoUrl?.trim()?.takeIf { it.isNotBlank() },
+                photoStoragePath = resolvedStoragePath,
+                photoHash = entity.photoHash?.trim()?.takeIf { it.isNotBlank() },
+                photoUpdatedAt = entity.photoUpdatedAt,
+                updatedAt = entity.updatedAt
+            )
+        }
+    }
+}
+
 interface SupabaseEmployeeTransport {
     fun isConfigured(): Boolean
     fun inspectDatabaseHealth(): Result<SupabaseDatabaseHealth>
@@ -174,6 +245,8 @@ interface SupabaseEmployeeTransport {
     fun upsertStatusHistory(records: List<SupabaseHistoryRecord>): Result<Unit>
     fun upsertPhotoReferencesBatch(records: List<RemotePhotoRecord>): Result<Unit>
     fun listBucketPhotos(): Result<List<RemotePhotoRecord>>
+    fun fetchSectionProfiles(): Result<List<SupabaseSectionProfileRecord>> = Result.success(emptyList())
+    fun upsertSectionProfiles(records: List<SupabaseSectionProfileRecord>): Result<Unit> = Result.success(Unit)
 }
 
 object SupabaseSchemaSql {
@@ -399,6 +472,41 @@ object SupabaseSchemaSql {
         CREATE POLICY sab_employee_photos_storage_delete ON storage.objects
             FOR DELETE TO authenticated USING (bucket_id = 'employee-photos' AND public.is_directory_owner());
 
+        CREATE TABLE IF NOT EXISTS public.section_profiles (
+            slot_key TEXT PRIMARY KEY,
+            slot_title TEXT NOT NULL,
+            display_order INT NOT NULL DEFAULT 1,
+            full_name TEXT NOT NULL DEFAULT '',
+            designation TEXT NOT NULL DEFAULT '',
+            department TEXT NOT NULL DEFAULT '',
+            contact_info TEXT NOT NULL DEFAULT '',
+            remarks TEXT NOT NULL DEFAULT '',
+            photo_url TEXT,
+            photo_storage_path TEXT,
+            photo_hash TEXT,
+            photo_updated_at BIGINT NOT NULL DEFAULT 0,
+            updated_at BIGINT NOT NULL DEFAULT 0
+        );
+
+        ALTER TABLE public.section_profiles ENABLE ROW LEVEL SECURITY;
+
+        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.section_profiles FROM anon;
+        GRANT SELECT ON TABLE public.section_profiles TO anon;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.section_profiles TO authenticated;
+
+        DROP POLICY IF EXISTS sab_section_profiles_public_read ON public.section_profiles;
+        CREATE POLICY sab_section_profiles_public_read ON public.section_profiles
+            FOR SELECT TO anon, authenticated USING (true);
+        DROP POLICY IF EXISTS sab_section_profiles_owner_insert ON public.section_profiles;
+        CREATE POLICY sab_section_profiles_owner_insert ON public.section_profiles
+            FOR INSERT TO authenticated WITH CHECK (public.is_directory_owner());
+        DROP POLICY IF EXISTS sab_section_profiles_owner_update ON public.section_profiles;
+        CREATE POLICY sab_section_profiles_owner_update ON public.section_profiles
+            FOR UPDATE TO authenticated USING (public.is_directory_owner()) WITH CHECK (public.is_directory_owner());
+        DROP POLICY IF EXISTS sab_section_profiles_owner_delete ON public.section_profiles;
+        CREATE POLICY sab_section_profiles_owner_delete ON public.section_profiles
+            FOR DELETE TO authenticated USING (public.is_directory_owner());
+
         NOTIFY pgrst, 'reload schema';
     """.trimIndent()
 }
@@ -519,6 +627,59 @@ object SupabaseEmployeeMapper {
                 append("\"updated_at\":${r.updatedAt}")
                 append('}')
             }
+        }
+    }
+
+    fun toSectionProfilesUpsertJson(records: List<SupabaseSectionProfileRecord>): String {
+        if (records.isEmpty()) return "[]"
+        return records.joinToString(",", "[", "]") { r ->
+            buildString {
+                append('{')
+                append("\"slot_key\":${q(r.slotKey)},")
+                append("\"slot_title\":${q(r.slotTitle)},")
+                append("\"display_order\":${r.displayOrder},")
+                append("\"full_name\":${q(r.fullName)},")
+                append("\"designation\":${q(r.designation)},")
+                append("\"department\":${q(r.department)},")
+                append("\"contact_info\":${q(r.contactInfo)},")
+                append("\"remarks\":${q(r.remarks)},")
+                append("\"photo_url\":${qNullable(r.photoUrl)},")
+                append("\"photo_storage_path\":${qNullable(r.photoStoragePath)},")
+                append("\"photo_hash\":${qNullable(r.photoHash)},")
+                append("\"photo_updated_at\":${r.photoUpdatedAt},")
+                append("\"updated_at\":${r.updatedAt}")
+                append('}')
+            }
+        }
+    }
+
+    fun parseSectionProfilesArray(jsonText: String): List<SupabaseSectionProfileRecord> {
+        val trimmed = jsonText.trim()
+        if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
+        @Suppress("UNCHECKED_CAST")
+        val list = SimpleJsonReader(trimmed).parseValue() as? List<Any?> ?: return emptyList()
+        return list.mapNotNull { entry ->
+            @Suppress("UNCHECKED_CAST")
+            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val key = str(obj, "slot_key").trim()
+            if (key.isBlank()) return@mapNotNull null
+            SupabaseSectionProfileRecord(
+                slotKey = key,
+                slotTitle = str(obj, "slot_title").ifBlank { SectionSlot.fromKey(key)?.slotTitle ?: key },
+                displayOrder = longVal(obj, "display_order").toInt().takeIf { it > 0 }
+                    ?: SectionSlot.fromKey(key)?.displayOrder
+                    ?: 99,
+                fullName = str(obj, "full_name").trim(),
+                designation = str(obj, "designation").trim(),
+                department = str(obj, "department").trim(),
+                contactInfo = str(obj, "contact_info").trim(),
+                remarks = str(obj, "remarks").trim(),
+                photoUrl = nullableStr(obj, "photo_url"),
+                photoStoragePath = nullableStr(obj, "photo_storage_path"),
+                photoHash = nullableStr(obj, "photo_hash"),
+                photoUpdatedAt = longVal(obj, "photo_updated_at"),
+                updatedAt = longVal(obj, "updated_at")
+            )
         }
     }
 
@@ -878,6 +1039,42 @@ class HttpUrlConnectionSupabaseEmployeeClient(
     override fun listBucketPhotos(): Result<List<RemotePhotoRecord>> = runCatching {
         requireConfigured()
         photoClient.listAllStorageObjectsAcrossCandidateBuckets()
+    }
+
+    override fun fetchSectionProfiles(): Result<List<SupabaseSectionProfileRecord>> = runCatching {
+        requireConfigured()
+        val endpoint = "${SupabaseConfig.baseUrl}/rest/v1/section_profiles?select=*&order=display_order.asc&limit=50"
+        val conn = openConnection(endpoint, "GET").apply {
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                SupabaseEmployeeMapper.parseSectionProfilesArray(body)
+            } else if (code == 404) {
+                // Table not yet created via schema.sql; return special error so sync stays non-blocking
+                error("PGRST205_SECTION_PROFILES")
+            } else {
+                val err = readErrorBody(conn)
+                error("Supabase section_profiles query failed (HTTP $code): $err")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    override fun upsertSectionProfiles(records: List<SupabaseSectionProfileRecord>): Result<Unit> = runCatching {
+        requireConfigured()
+        if (records.isEmpty()) return@runCatching
+        val endpoint = "${SupabaseConfig.baseUrl}/rest/v1/section_profiles?on_conflict=slot_key"
+        val payload = SupabaseEmployeeMapper.toSectionProfilesUpsertJson(records).toByteArray(Charsets.UTF_8)
+        postJson(
+            endpoint = endpoint,
+            payload = payload,
+            prefer = "resolution=merge-duplicates,return=minimal",
+            contextLabel = "section_profiles upsert"
+        )
     }
 
     private fun postJson(

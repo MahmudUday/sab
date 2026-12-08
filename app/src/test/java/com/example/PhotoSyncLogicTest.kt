@@ -7,6 +7,7 @@ import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncAction
 import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.SectionProfileEntity
 import com.example.data.model.StatusHistoryEntity
 import com.example.data.remote.RemotePhotoRecord
 import com.example.data.remote.SupabasePhotoTransport
@@ -455,6 +456,7 @@ class PhotoSyncLogicTest {
         private val history = MutableStateFlow<List<StatusHistoryEntity>>(emptyList())
         private val syncQueue = MutableStateFlow<List<PendingPhotoSyncEntity>>(emptyList())
         private val empSyncQueue = MutableStateFlow<List<PendingEmployeeSyncEntity>>(emptyList())
+        private val sectionProfiles = MutableStateFlow<List<SectionProfileEntity>>(emptyList())
 
         override fun getAllEmployees(): Flow<List<EmployeeEntity>> = employees
 
@@ -564,6 +566,9 @@ class PhotoSyncLogicTest {
         override fun observeStatusHistory(employeeId: String): Flow<List<StatusHistoryEntity>> =
             history.map { list -> list.filter { it.employeeId.equals(employeeId, ignoreCase = true) } }
 
+        override fun observeRecentStatusChanges(limit: Int): Flow<List<StatusHistoryEntity>> =
+            history.map { it.sortedByDescending { e -> e.changedAt }.take(limit) }
+
         override suspend fun getAllStatusHistoryOnce(): List<StatusHistoryEntity> = history.value
 
         override suspend fun insertStatusHistory(entry: StatusHistoryEntity) {
@@ -648,6 +653,34 @@ class PhotoSyncLogicTest {
         override suspend fun upsertEmployeesReplace(employees: List<EmployeeEntity>) {
             val keys = employees.map { it.employeeId }.toSet()
             this.employees.value = this.employees.value.filterNot { it.employeeId in keys } + employees
+        }
+
+        override fun observeSectionProfiles(): Flow<List<SectionProfileEntity>> =
+            sectionProfiles.map { it.sortedBy { p -> p.displayOrder } }
+
+        override suspend fun getSectionProfilesOnce(): List<SectionProfileEntity> =
+            sectionProfiles.value.sortedBy { it.displayOrder }
+
+        override suspend fun getSectionProfile(slotKey: String): SectionProfileEntity? =
+            sectionProfiles.value.firstOrNull { it.slotKey == slotKey }
+
+        override suspend fun upsertSectionProfile(profile: SectionProfileEntity) {
+            sectionProfiles.value = (sectionProfiles.value.filterNot { it.slotKey == profile.slotKey } + profile)
+                .sortedBy { it.displayOrder }
+        }
+
+        override suspend fun upsertSectionProfilesBatch(profiles: List<SectionProfileEntity>) {
+            val keys = profiles.map { it.slotKey }.toSet()
+            sectionProfiles.value = (sectionProfiles.value.filterNot { it.slotKey in keys } + profiles)
+                .sortedBy { it.displayOrder }
+        }
+
+        override suspend fun insertSectionProfilesIgnore(profiles: List<SectionProfileEntity>) {
+            val existingKeys = sectionProfiles.value.map { it.slotKey }.toSet()
+            val added = profiles.filterNot { it.slotKey in existingKeys }
+            if (added.isNotEmpty()) {
+                sectionProfiles.value = (sectionProfiles.value + added).sortedBy { it.displayOrder }
+            }
         }
     }
 }

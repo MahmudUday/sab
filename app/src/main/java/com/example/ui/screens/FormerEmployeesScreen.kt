@@ -40,7 +40,7 @@ import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
 import com.example.ui.components.LiquidGlassBackdrop
-import com.example.ui.theme.SabMonoBadgeStyle
+import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryUiState
 
@@ -111,7 +111,7 @@ fun FormerEmployeesScreen(
                                         ) {
                                             Text(
                                                 text = "LEAVING DATE: ${employee.leavingDate ?: "NOT RECORDED"}",
-                                                style = SabMonoBadgeStyle,
+                                                style = SabNumericBadgeStyle,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }

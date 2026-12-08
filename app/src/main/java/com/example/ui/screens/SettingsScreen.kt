@@ -69,7 +69,7 @@ import com.example.ui.components.BrandHeader
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.LiquidGlassCard
-import com.example.ui.theme.SabMonoBadgeStyle
+import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
 import com.example.ui.theme.ThemeMode
 import com.example.ui.viewmodel.DirectoryUiState
@@ -177,7 +177,7 @@ fun SettingsScreen(
                                         onClick = { onThemeModeChange(mode) },
                                         shape = RoundedCornerShape(10.dp),
                                         border = BorderStroke(
-                                            1.dp,
+                                            0.75.dp,
                                             if (selected) sabColors.accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
                                         ),
                                         leadingIcon = {
@@ -189,10 +189,10 @@ fun SettingsScreen(
                                         },
                                         label = { Text(label) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f),
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
                                             selectedContainerColor = sabColors.accentContainer,
-                                            selectedLabelColor = sabColors.accentSoft,
-                                            selectedLeadingIconColor = sabColors.accentSoft
+                                            selectedLabelColor = sabColors.accent,
+                                            selectedLeadingIconColor = sabColors.accent
                                         ),
                                         modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
                                     )
@@ -526,7 +526,7 @@ fun SettingsScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = sabColors.accentContainer,
-                                        contentColor = sabColors.accentSoft
+                                        contentColor = sabColors.accent
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -594,8 +594,8 @@ fun SettingsScreen(
                             }
                             Text(
                                 text = lastBackupLabel,
-                                style = SabMonoBadgeStyle,
-                                color = sabColors.accentSoft
+                                style = SabNumericBadgeStyle,
+                                color = sabColors.silver
                             )
 
                             Button(
@@ -713,14 +713,14 @@ fun SettingsScreen(
                                         onClick = { onBackupReminderDaysChange(days) },
                                         shape = RoundedCornerShape(10.dp),
                                         border = BorderStroke(
-                                            1.dp,
+                                            0.75.dp,
                                             if (selected) sabColors.accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
                                         ),
                                         label = { Text(label) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f),
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
                                             selectedContainerColor = sabColors.accentContainer,
-                                            selectedLabelColor = sabColors.accentSoft
+                                            selectedLabelColor = sabColors.accent
                                         ),
                                         modifier = Modifier.testTag("reminder_chip_$days")
                                     )
@@ -795,8 +795,8 @@ fun SettingsScreen(
                             }
                             Text(
                                 text = "VERSION ${BuildConfig.VERSION_NAME} (BUILD ${BuildConfig.VERSION_CODE}) • OFFLINE-FIRST + SUPABASE",
-                                style = SabMonoBadgeStyle,
-                                color = sabColors.accentSoft
+                                style = SabNumericBadgeStyle,
+                                color = sabColors.silver
                             )
                             Text(
                                 text = "Employee profiles, photos, and status history remain available offline in Room and synchronize seamlessly with Supabase PostgreSQL & Storage.",
@@ -810,7 +810,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     text = "STORED RECORDS: ${uiState.totalCount} (${uiState.activeCount} ACTIVE • ${uiState.resignedCount} RESIGNED • ${uiState.terminatedCount} TERMINATED)",
-                                    style = SabMonoBadgeStyle,
+                                    style = SabNumericBadgeStyle,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(10.dp)
                                 )
@@ -851,8 +851,8 @@ fun SettingsScreen(
                             )
                             Text(
                                 text = "ID: 4500",
-                                style = SabMonoBadgeStyle,
-                                color = sabColors.accentSoft,
+                                style = SabNumericBadgeStyle,
+                                color = sabColors.silver,
                                 textAlign = TextAlign.Center
                             )
                             HorizontalDivider(

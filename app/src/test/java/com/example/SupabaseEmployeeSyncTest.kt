@@ -8,6 +8,8 @@ import com.example.data.model.EmploymentStatus
 import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.SectionProfileEntity
+import com.example.data.model.SectionSlot
 import com.example.data.model.StatusHistoryEntity
 import com.example.data.remote.OwnerSession
 import com.example.data.remote.RemotePhotoRecord
@@ -18,7 +20,9 @@ import com.example.data.remote.SupabaseEmployeeMapper
 import com.example.data.remote.SupabaseEmployeeRecord
 import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabaseHistoryRecord
+import com.example.data.remote.SupabasePayloadMapper
 import com.example.data.remote.SupabasePhotoTransport
+import com.example.data.remote.SupabaseSectionProfileRecord
 import com.example.data.remote.SupabaseTableProbe
 import com.example.data.repository.EmployeeCloudSyncEngine
 import com.example.data.repository.VerifiedRosterSyncEngine
@@ -464,16 +468,116 @@ class SupabaseEmployeeSyncTest {
         assertNotNull(fakeDao.getEmployeeById("5001"))
     }
 
+    @Test
+    fun sectionSlotDefaultProfilesAreStrictlyEmptyAndPreserveOrder() {
+        val defaults = SectionSlot.defaultEmptyProfiles(now = 1234L)
+        assertEquals(3, defaults.size)
+        assertEquals(listOf("chinese_boss_01", "chinese_boss_02", "supervisor"), defaults.map { it.slotKey })
+        assertEquals(listOf("Chinese Boss 01", "Chinese Boss 02", "Supervisor"), defaults.map { it.slotTitle })
+        defaults.forEach { profile ->
+            assertFalse(profile.isAssigned)
+            assertEquals("", profile.fullName)
+            assertEquals("", profile.designation)
+            assertEquals("", profile.department)
+            assertEquals("", profile.contactInfo)
+            assertEquals("", profile.remarks)
+            assertNull(profile.photoPath)
+            assertNull(profile.remotePhotoUrl)
+        }
+    }
+
+    @Test
+    fun sectionProfilesMapperAndStoragePathHelperWorkCleanly() {
+        assertNull(SupabasePayloadMapper.extractEmployeeIdFromStoragePath("sections/chinese_boss_01/abc123.jpg"))
+        assertNull(SupabasePayloadMapper.extractEmployeeIdFromStoragePath("sections/supervisor/photo.png"))
+        assertEquals("237", SupabasePayloadMapper.extractEmployeeIdFromStoragePath("employees/237/hash.jpg"))
+        assertEquals(
+            "sections/chinese_boss_01/abcdef12.jpg",
+            SupabaseConfig.buildSectionObjectPath("chinese_boss_01", "abcdef12")
+        )
+
+        val records = listOf(
+            SupabaseSectionProfileRecord(
+                slotKey = "chinese_boss_01",
+                slotTitle = "Chinese Boss 01",
+                displayOrder = 1,
+                fullName = "Chen Wei",
+                designation = "Factory Director",
+                department = "Management",
+                contactInfo = "01700001111",
+                remarks = "Line \"A\" Lead\nDay Shift",
+                photoUrl = "https://supabase.test/storage/v1/object/public/employee-photos/sections/chinese_boss_01/h1.jpg",
+                photoStoragePath = "sections/chinese_boss_01/h1.jpg",
+                photoHash = "h1",
+                photoUpdatedAt = 1000L,
+                updatedAt = 2000L
+            )
+        )
+        val json = SupabaseEmployeeMapper.toSectionProfilesUpsertJson(records)
+        val parsed = SupabaseEmployeeMapper.parseSectionProfilesArray(json)
+        assertEquals(1, parsed.size)
+        assertEquals("chinese_boss_01", parsed[0].slotKey)
+        assertEquals("Chen Wei", parsed[0].fullName)
+        assertEquals("Line \"A\" Lead\nDay Shift", parsed[0].remarks)
+        assertEquals("h1", parsed[0].photoHash)
+    }
+
+    @Test
+    fun syncEngineSyncsSectionProfilesAndHandlesMissingRemoteTableGracefully() = runBlocking {
+        seedAll56VerifiedLocally()
+        fakeDao.insertSectionProfilesIgnore(SectionSlot.defaultEmptyProfiles(now = 100L))
+        fakeDao.upsertSectionProfile(
+            SectionProfileEntity(
+                slotKey = SectionSlot.SUPERVISOR.slotKey,
+                slotTitle = SectionSlot.SUPERVISOR.slotTitle,
+                displayOrder = SectionSlot.SUPERVISOR.displayOrder,
+                fullName = "Tariq Hasan",
+                designation = "Floor Supervisor",
+                department = "Electroplating",
+                contactInfo = "01811223344",
+                updatedAt = 5000L,
+                pendingSync = true
+            )
+        )
+
+        // Remote has Chinese Boss 01 updated already
+        fakeEmployeeTransport.remoteSectionProfiles["chinese_boss_01"] = SupabaseSectionProfileRecord(
+            slotKey = "chinese_boss_01",
+            slotTitle = "Chinese Boss 01",
+            displayOrder = 1,
+            fullName = "Lin Ming",
+            designation = "Plant Director",
+            updatedAt = 6000L
+        )
+
+        val report = createEngine().syncWithSupabase(isInitialInstallPull = true)
+        assertTrue(report.isFullySynced)
+        assertTrue(report.sectionProfilesTableAvailable)
+        assertEquals(2, report.sectionProfilesSyncedCount)
+        assertEquals("Tariq Hasan", fakeEmployeeTransport.remoteSectionProfiles["supervisor"]?.fullName)
+        assertNull(fakeEmployeeTransport.remoteSectionProfiles["chinese_boss_02"])
+        assertEquals("Lin Ming", fakeDao.getSectionProfile("chinese_boss_01")?.fullName)
+        assertFalse(fakeDao.getSectionProfile("supervisor")?.pendingSync ?: true)
+
+        // Now verify missing remote section_profiles table does not break employee sync
+        fakeEmployeeTransport.sectionProfilesTableExists = false
+        val fallbackReport = createEngine().syncWithSupabase(isInitialInstallPull = false)
+        assertTrue(fallbackReport.isFullySynced)
+        assertFalse(fallbackReport.sectionProfilesTableAvailable)
+    }
+
     private class FakeSupabaseEmployeeTransport : SupabaseEmployeeTransport {
         val remoteEmployees = linkedMapOf<String, SupabaseEmployeeRecord>()
         val remoteHistory = mutableListOf<SupabaseHistoryRecord>()
         val remotePhotoRefs = linkedMapOf<String, RemotePhotoRecord>()
+        val remoteSectionProfiles = linkedMapOf<String, SupabaseSectionProfileRecord>()
         val bucketPhotos = mutableListOf<RemotePhotoRecord>()
 
         var employeesTableExists = true
         var employeesTableHttpCode = 200
         var employeePhotosTableExists = true
         var statusHistoryTableExists = true
+        var sectionProfilesTableExists = true
         val dropOnUpsertIds = mutableSetOf<String>()
 
         override fun isConfigured(): Boolean = true
@@ -532,6 +636,21 @@ class SupabaseEmployeeSyncTest {
 
         override fun listBucketPhotos(): Result<List<RemotePhotoRecord>> =
             Result.success(bucketPhotos.toList())
+
+        override fun fetchSectionProfiles(): Result<List<SupabaseSectionProfileRecord>> =
+            if (sectionProfilesTableExists) {
+                Result.success(remoteSectionProfiles.values.toList())
+            } else {
+                Result.failure(IllegalStateException("PGRST205_SECTION_PROFILES"))
+            }
+
+        override fun upsertSectionProfiles(records: List<SupabaseSectionProfileRecord>): Result<Unit> {
+            if (!sectionProfilesTableExists) {
+                return Result.failure(IllegalStateException("PGRST205_SECTION_PROFILES"))
+            }
+            records.forEach { remoteSectionProfiles[it.slotKey] = it }
+            return Result.success(Unit)
+        }
     }
 
     private class FakePhotoRefTransport : SupabasePhotoTransport {
@@ -550,6 +669,7 @@ class SupabaseEmployeeSyncTest {
         private val history = MutableStateFlow<List<StatusHistoryEntity>>(emptyList())
         private val photoQueue = MutableStateFlow<List<PendingPhotoSyncEntity>>(emptyList())
         private val empQueue = MutableStateFlow<List<PendingEmployeeSyncEntity>>(emptyList())
+        private val sectionProfiles = MutableStateFlow<List<SectionProfileEntity>>(emptyList())
 
         override fun getAllEmployees(): Flow<List<EmployeeEntity>> = employees
         override fun observeEmployeeById(employeeId: String): Flow<EmployeeEntity?> =
@@ -654,6 +774,9 @@ class SupabaseEmployeeSyncTest {
         override fun observeStatusHistory(employeeId: String): Flow<List<StatusHistoryEntity>> =
             history.map { list -> list.filter { it.employeeId.equals(employeeId, ignoreCase = true) } }
 
+        override fun observeRecentStatusChanges(limit: Int): Flow<List<StatusHistoryEntity>> =
+            history.map { it.sortedByDescending { e -> e.changedAt }.take(limit) }
+
         override suspend fun getAllStatusHistoryOnce(): List<StatusHistoryEntity> = history.value
 
         override suspend fun insertStatusHistory(entry: StatusHistoryEntity) {
@@ -730,6 +853,34 @@ class SupabaseEmployeeSyncTest {
         override suspend fun renameStatusHistoryEmployeeId(oldId: String, newId: String) {
             history.value = history.value.map {
                 if (it.employeeId.equals(oldId, ignoreCase = true)) it.copy(employeeId = newId) else it
+            }
+        }
+
+        override fun observeSectionProfiles(): Flow<List<SectionProfileEntity>> =
+            sectionProfiles.map { it.sortedBy { p -> p.displayOrder } }
+
+        override suspend fun getSectionProfilesOnce(): List<SectionProfileEntity> =
+            sectionProfiles.value.sortedBy { it.displayOrder }
+
+        override suspend fun getSectionProfile(slotKey: String): SectionProfileEntity? =
+            sectionProfiles.value.firstOrNull { it.slotKey == slotKey }
+
+        override suspend fun upsertSectionProfile(profile: SectionProfileEntity) {
+            sectionProfiles.value = (sectionProfiles.value.filterNot { it.slotKey == profile.slotKey } + profile)
+                .sortedBy { it.displayOrder }
+        }
+
+        override suspend fun upsertSectionProfilesBatch(profiles: List<SectionProfileEntity>) {
+            val keys = profiles.map { it.slotKey }.toSet()
+            sectionProfiles.value = (sectionProfiles.value.filterNot { it.slotKey in keys } + profiles)
+                .sortedBy { it.displayOrder }
+        }
+
+        override suspend fun insertSectionProfilesIgnore(profiles: List<SectionProfileEntity>) {
+            val existingKeys = sectionProfiles.value.map { it.slotKey }.toSet()
+            val added = profiles.filterNot { it.slotKey in existingKeys }
+            if (added.isNotEmpty()) {
+                sectionProfiles.value = (sectionProfiles.value + added).sortedBy { it.displayOrder }
             }
         }
     }

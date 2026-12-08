@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,20 +30,27 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,22 +63,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.StatusHistoryEntity
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.LiquidGlassCard
-import com.example.ui.theme.SabMonoBadgeStyle
+import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
+import com.example.ui.viewmodel.DepartmentStat
 import com.example.ui.viewmodel.DesignationStat
 import com.example.ui.viewmodel.DirectoryUiState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     uiState: DirectoryUiState,
     onTitleTap: () -> Unit,
     onNavigateToDirectoryWithStatus: (EmploymentStatus?) -> Unit,
     onNavigateToDirectoryWithDesignation: (String) -> Unit,
+    onNavigateToSections: () -> Unit,
+    onOpenCloudSync: () -> Unit,
     onEmployeeClick: (String) -> Unit,
     onQuickEditEmployee: (EmployeeEntity) -> Unit,
     onBackupNowClick: () -> Unit,
@@ -76,6 +94,9 @@ fun DashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val sabColors = SabTheme.colors
+    val employeeLookup = remember(uiState.allEmployees) {
+        uiState.allEmployees.associateBy { it.employeeId }
+    }
 
     LiquidGlassBackdrop(
         modifier = modifier.fillMaxSize()
@@ -90,7 +111,7 @@ fun DashboardScreen(
         ) {
             item(key = "header", contentType = "header") {
                 BrandHeader(
-                    subtitle = "Workforce Overview • Offline + Cloud Sync",
+                    subtitle = "Workforce Dashboard • ${uiState.totalCount} Staff Records",
                     isManagementMode = uiState.isManagementMode,
                     onTitleTap = onTitleTap
                 )
@@ -113,8 +134,7 @@ fun DashboardScreen(
                     LiquidGlassCard(
                         shape = MaterialTheme.shapes.medium,
                         elevated = true,
-                        accentBorderColor = sabColors.accent,
-                        containerTint = sabColors.accentContainer.copy(alpha = 0.72f),
+                        accentBorderColor = sabColors.silver.copy(alpha = 0.45f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -128,8 +148,8 @@ fun DashboardScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Backup,
                                 contentDescription = "Backup reminder",
-                                tint = sabColors.accentSoft,
-                                modifier = Modifier.size(22.dp)
+                                tint = sabColors.accent,
+                                modifier = Modifier.size(20.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -139,9 +159,9 @@ fun DashboardScreen(
                                 )
                                 Text(
                                     text = if (uiState.lastBackupTimestamp == 0L) {
-                                        "No backup exported yet. Save a ZIP copy (data + photos) to protect your records."
+                                        "Export a local ZIP copy (records + photos) for offline archival."
                                     } else {
-                                        "Your last backup is older than ${uiState.backupReminderDays} days."
+                                        "Last local backup is older than ${uiState.backupReminderDays} days."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -149,17 +169,16 @@ fun DashboardScreen(
                             }
                             TextButton(
                                 onClick = onBackupNowClick,
-                                colors = ButtonDefaults.textButtonColors(contentColor = sabColors.accentSoft),
                                 modifier = Modifier.testTag("backup_now_banner_button")
                             ) {
-                                Text("Backup")
+                                Text("Backup", color = sabColors.accent)
                             }
                         }
                     }
                 }
             }
 
-            // 2x2 Liquid Glass KPI Summary Cards
+            // 2x2 Liquid Glass KPI Summary Grid
             item(key = "kpi_grid", contentType = "kpi") {
                 Column(
                     modifier = Modifier
@@ -175,7 +194,7 @@ fun DashboardScreen(
                             title = "Total Staff",
                             count = uiState.totalCount,
                             icon = Icons.Outlined.Groups,
-                            accentColor = sabColors.accentSoft,
+                            iconTint = sabColors.accent,
                             onClick = { onNavigateToDirectoryWithStatus(null) },
                             modifier = Modifier
                                 .weight(1f)
@@ -185,7 +204,7 @@ fun DashboardScreen(
                             title = "Active",
                             count = uiState.activeCount,
                             icon = Icons.Outlined.CheckCircleOutline,
-                            accentColor = sabColors.statusActive,
+                            iconTint = sabColors.statusActive,
                             onClick = { onNavigateToDirectoryWithStatus(EmploymentStatus.ACTIVE) },
                             modifier = Modifier
                                 .weight(1f)
@@ -200,7 +219,7 @@ fun DashboardScreen(
                             title = "Resigned",
                             count = uiState.resignedCount,
                             icon = Icons.AutoMirrored.Outlined.ExitToApp,
-                            accentColor = sabColors.statusResigned,
+                            iconTint = sabColors.statusResigned,
                             onClick = { onNavigateToDirectoryWithStatus(EmploymentStatus.RESIGNED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -210,7 +229,7 @@ fun DashboardScreen(
                             title = "Terminated",
                             count = uiState.terminatedCount,
                             icon = Icons.Outlined.Block,
-                            accentColor = sabColors.statusTerminated,
+                            iconTint = sabColors.statusTerminated,
                             onClick = { onNavigateToDirectoryWithStatus(EmploymentStatus.TERMINATED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -220,51 +239,80 @@ fun DashboardScreen(
                 }
             }
 
+            // Cloud Sync & Photo Coverage Status Card
+            item(key = "cloud_sync_status_card", contentType = "cloud_sync") {
+                CloudStatusCard(
+                    uiState = uiState,
+                    onOpenCloudSync = onOpenCloudSync,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                )
+            }
+
             // Quick Actions Row
             item(key = "quick_actions", contentType = "actions") {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Button(
-                        onClick = { onNavigateToDirectoryWithStatus(null) },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("dashboard_browse_directory_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Search Directory", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Button(
+                            onClick = { onNavigateToDirectoryWithStatus(null) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dashboard_browse_directory_button")
+                        ) {
+                            Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Search Directory", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateToSections,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dashboard_sections_button")
+                        ) {
+                            Icon(Icons.Outlined.ManageAccounts, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Leadership", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
+
                     if (uiState.isManagementMode) {
                         OutlinedButton(
                             onClick = onAddEmployeeClick,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("dashboard_add_employee_button")
                         ) {
                             Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add Staff", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Add New Staff Member", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
                         OutlinedButton(
                             onClick = onBackupNowClick,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("dashboard_export_zip_button")
                         ) {
                             Icon(Icons.Outlined.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("ZIP Backup", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Export Complete ZIP Backup", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -274,8 +322,8 @@ fun DashboardScreen(
                 item(key = "verification_banner", contentType = "banner") {
                     LiquidGlassCard(
                         shape = MaterialTheme.shapes.medium,
-                        accentBorderColor = sabColors.verificationAmber,
-                        containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.78f),
+                        accentBorderColor = sabColors.verificationAmber.copy(alpha = 0.55f),
+                        containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.72f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -291,7 +339,7 @@ fun DashboardScreen(
                                 tint = sabColors.verificationAmber
                             )
                             Text(
-                                text = "${uiState.verificationFlaggedEmployees.size} record(s) flagged for manual verification.",
+                                text = "${uiState.verificationFlaggedEmployees.size} record(s) flagged for manual review.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = sabColors.verificationAmber,
                                 modifier = Modifier.weight(1f)
@@ -308,7 +356,7 @@ fun DashboardScreen(
                             icon = Icons.Outlined.Badge,
                             title = "Employee Directory is Empty",
                             description = if (uiState.isManagementMode) {
-                                "Management Mode is active. Add employees manually or import your ZIP/CSV/JSON roster in Settings."
+                                "Management Mode is unlocked. Add employees manually or sync with Supabase in Settings."
                             } else {
                                 "This device currently has no employee records stored locally."
                             },
@@ -318,6 +366,7 @@ fun DashboardScreen(
                     }
                 }
             } else if (uiState.totalCount > 0) {
+                // Role Breakdown
                 item(key = "designation_header", contentType = "section_header") {
                     SectionHeader(
                         title = "Role Breakdown",
@@ -350,6 +399,76 @@ fun DashboardScreen(
                     }
                 }
 
+                // Department Breakdown
+                if (uiState.departmentStats.isNotEmpty()) {
+                    item(key = "department_header", contentType = "section_header") {
+                        SectionHeader(
+                            title = "Department Breakdown",
+                            trailing = "${uiState.departmentStats.size} DEPARTMENTS",
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+
+                    item(key = "department_card", contentType = "department_stats") {
+                        LiquidGlassCard(
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                uiState.departmentStats.forEach { deptStat ->
+                                    DepartmentStatPill(stat = deptStat)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Real Status Activity Feed
+                if (uiState.recentStatusChanges.isNotEmpty()) {
+                    item(key = "activity_header", contentType = "section_header") {
+                        SectionHeader(
+                            title = "Recent Activity",
+                            trailing = "LATEST ${uiState.recentStatusChanges.size}",
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+
+                    item(key = "activity_card", contentType = "activity_feed") {
+                        LiquidGlassCard(
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                                uiState.recentStatusChanges.forEachIndexed { index, entry ->
+                                    val emp = employeeLookup[entry.employeeId]
+                                    RecentActivityRow(
+                                        entry = entry,
+                                        employeeName = emp?.fullName,
+                                        onClick = { onEmployeeClick(entry.employeeId) }
+                                    )
+                                    if (index < uiState.recentStatusChanges.lastIndex) {
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier.padding(horizontal = 14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Recently Added / Updated Records
                 item(key = "recent_header", contentType = "section_header") {
                     SectionHeader(
                         title = "Recently Added",
@@ -378,18 +497,163 @@ fun DashboardScreen(
 }
 
 @Composable
+private fun CloudStatusCard(
+    uiState: DirectoryUiState,
+    onOpenCloudSync: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sabColors = SabTheme.colors
+    val pendingTotal = uiState.pendingEmployeeSyncCount + uiState.pendingPhotoSyncCount
+    val isSyncing = uiState.isDirectoryCloudSyncing || uiState.isPhotoSyncRunning
+
+    val lastSyncLabel = remember(uiState.lastCloudSyncTimestamp) {
+        if (uiState.lastCloudSyncTimestamp > 0L) {
+            SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+                .format(Date(uiState.lastCloudSyncTimestamp))
+        } else {
+            "Not synced in session"
+        }
+    }
+    val photoProgress = remember(uiState.syncedPhotoCount, uiState.totalCount) {
+        if (uiState.totalCount <= 0) 0f
+        else (uiState.syncedPhotoCount.toFloat() / uiState.totalCount.toFloat()).coerceIn(0f, 1f)
+    }
+
+    val badgeLabel = when {
+        isSyncing -> "SYNCING"
+        !uiState.isSupabaseConfigured -> "SETUP NEEDED"
+        pendingTotal > 0 -> "$pendingTotal QUEUED"
+        else -> "SYNCED"
+    }
+    val badgeColor = when {
+        isSyncing -> sabColors.accent
+        !uiState.isSupabaseConfigured -> sabColors.verificationAmber
+        pendingTotal > 0 -> sabColors.verificationAmber
+        else -> sabColors.statusActive
+    }
+
+    LiquidGlassCard(
+        shape = MaterialTheme.shapes.large,
+        elevated = true,
+        accentBorderColor = sabColors.silver.copy(alpha = 0.25f),
+        modifier = modifier.testTag("dashboard_cloud_sync_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (pendingTotal > 0) Icons.Outlined.CloudQueue else Icons.Outlined.CloudDone,
+                        contentDescription = "Cloud Sync Status",
+                        tint = sabColors.accent,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = "Cloud Sync & Photos",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(0.75.dp, badgeColor.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = badgeLabel,
+                        style = SabNumericBadgeStyle,
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Last check: $lastSyncLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = if (uiState.isOwnerSignedIn) "Owner Active" else "Read-Only",
+                    style = SabNumericBadgeStyle,
+                    color = sabColors.silver
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Profile Photo Coverage",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${uiState.syncedPhotoCount} / ${uiState.totalCount}",
+                        style = SabNumericBadgeStyle,
+                        color = sabColors.accent
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { photoProgress },
+                    color = sabColors.accent,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenCloudSync,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("dashboard_cloud_sync_button")
+            ) {
+                Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    if (uiState.isOwnerSignedIn) "One-Click Cloud Sync & Audit" else "Check Cloud Updates"
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DashboardKpiCard(
     title: String,
     count: Int,
     icon: ImageVector,
-    accentColor: Color,
+    iconTint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LiquidGlassCard(
         shape = MaterialTheme.shapes.large,
         elevated = true,
-        accentBorderColor = accentColor.copy(alpha = 0.32f),
+        accentBorderColor = iconTint.copy(alpha = 0.25f),
         onClick = onClick,
         modifier = modifier
     ) {
@@ -406,7 +670,7 @@ private fun DashboardKpiCard(
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .border(
                             width = 0.75.dp,
-                            color = accentColor.copy(alpha = 0.35f),
+                            color = iconTint.copy(alpha = 0.35f),
                             shape = RoundedCornerShape(10.dp)
                         ),
                     contentAlignment = Alignment.Center
@@ -414,13 +678,15 @@ private fun DashboardKpiCard(
                     Icon(
                         imageVector = icon,
                         contentDescription = title,
-                        tint = accentColor,
+                        tint = iconTint,
                         modifier = Modifier.size(18.dp)
                     )
                 }
                 Text(
                     text = count.toString(),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold
                 )
@@ -469,8 +735,8 @@ private fun DesignationStatRow(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "${stat.count} (${stat.activeCount} active)",
-                style = SabMonoBadgeStyle,
-                color = sabColors.accentSoft
+                style = SabNumericBadgeStyle,
+                color = sabColors.silver
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -482,6 +748,101 @@ private fun DesignationStatRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(4.dp)
+        )
+    }
+}
+
+@Composable
+private fun DepartmentStatPill(
+    stat: DepartmentStat
+) {
+    val sabColors = SabTheme.colors
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stat.department,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "${stat.activeCount}/${stat.count}",
+                style = SabNumericBadgeStyle,
+                color = sabColors.silver
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentActivityRow(
+    entry: StatusHistoryEntity,
+    employeeName: String?,
+    onClick: () -> Unit
+) {
+    val sabColors = SabTheme.colors
+    val statusColor = when (entry.newStatus) {
+        EmploymentStatus.ACTIVE -> sabColors.statusActive
+        EmploymentStatus.RESIGNED -> sabColors.statusResigned
+        EmploymentStatus.TERMINATED -> sabColors.statusTerminated
+    }
+    val dateLabel = remember(entry.changedAt, entry.effectiveDate) {
+        if (entry.effectiveDate.isNotBlank()) {
+            entry.effectiveDate
+        } else {
+            SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(entry.changedAt))
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.History,
+            contentDescription = null,
+            tint = statusColor,
+            modifier = Modifier.size(17.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (!employeeName.isNullOrBlank()) {
+                    "$employeeName (${entry.employeeId})"
+                } else {
+                    "ID ${entry.employeeId}"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val detail = listOfNotNull(
+                entry.previousStatus?.let { "${it.label} → ${entry.newStatus.label}" } ?: entry.newStatus.label,
+                entry.remarks.takeIf { it.isNotBlank() }
+            ).joinToString(" • ")
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = dateLabel,
+            style = SabNumericBadgeStyle,
+            color = statusColor
         )
     }
 }
@@ -504,7 +865,7 @@ private fun SectionHeader(
         )
         Text(
             text = trailing,
-            style = SabMonoBadgeStyle,
+            style = SabNumericBadgeStyle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

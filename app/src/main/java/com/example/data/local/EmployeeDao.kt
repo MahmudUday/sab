@@ -11,6 +11,7 @@ import com.example.data.model.EmployeeSyncAction
 import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.SectionProfileEntity
 import com.example.data.model.StatusHistoryEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -81,6 +82,9 @@ interface EmployeeDao {
     // Status history queries
     @Query("SELECT * FROM status_history WHERE UPPER(employeeId) = UPPER(:employeeId) ORDER BY changedAt DESC, id DESC")
     fun observeStatusHistory(employeeId: String): Flow<List<StatusHistoryEntity>>
+
+    @Query("SELECT * FROM status_history ORDER BY changedAt DESC, id DESC LIMIT :limit")
+    fun observeRecentStatusChanges(limit: Int = 12): Flow<List<StatusHistoryEntity>>
 
     @Query("SELECT * FROM status_history ORDER BY changedAt DESC, id DESC")
     suspend fun getAllStatusHistoryOnce(): List<StatusHistoryEntity>
@@ -422,6 +426,25 @@ interface EmployeeDao {
         deleteAllStatusHistory()
         deleteAllEmployees()
     }
+
+    // Section Management leadership slot queries
+    @Query("SELECT * FROM section_profiles ORDER BY displayOrder ASC")
+    fun observeSectionProfiles(): Flow<List<SectionProfileEntity>>
+
+    @Query("SELECT * FROM section_profiles ORDER BY displayOrder ASC")
+    suspend fun getSectionProfilesOnce(): List<SectionProfileEntity>
+
+    @Query("SELECT * FROM section_profiles WHERE slotKey = :slotKey LIMIT 1")
+    suspend fun getSectionProfile(slotKey: String): SectionProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSectionProfile(profile: SectionProfileEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSectionProfilesBatch(profiles: List<SectionProfileEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSectionProfilesIgnore(profiles: List<SectionProfileEntity>)
 }
 
 data class BulkPhotoUpdateTuple(
