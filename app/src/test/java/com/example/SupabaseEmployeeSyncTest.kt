@@ -9,7 +9,10 @@ import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
+import com.example.data.remote.OwnerSession
 import com.example.data.remote.RemotePhotoRecord
+import com.example.data.remote.SupabaseAuthJsonMapper
+import com.example.data.remote.SupabaseConfig
 import com.example.data.remote.SupabaseDatabaseHealth
 import com.example.data.remote.SupabaseEmployeeMapper
 import com.example.data.remote.SupabaseEmployeeRecord
@@ -47,12 +50,13 @@ class SupabaseEmployeeSyncTest {
         online = true
     }
 
-    private fun createEngine(): EmployeeCloudSyncEngine {
+    private fun createEngine(canWriteToCloud: () -> Boolean = { true }): EmployeeCloudSyncEngine {
         return EmployeeCloudSyncEngine(
             employeeDao = fakeDao,
             transport = fakeEmployeeTransport,
             photoTransport = fakePhotoTransport,
             isOnline = { online },
+            canWriteToCloud = canWriteToCloud,
             localFileExists = { false }
         )
     }
@@ -292,6 +296,174 @@ class SupabaseEmployeeSyncTest {
         assertNull(freshDao.getEmployeeById("4974"))
     }
 
+    @Test
+    fun diagnosesPermissionOrAuthErrorsDistinctlyFromMissingTables() = runBlocking {
+        seedAll56VerifiedLocally()
+        fakeDao.upsertPendingEmployeeSync(
+            PendingEmployeeSyncEntity("237", EmployeeSyncAction.UPSERT, enqueuedAt = 5000L)
+        )
+        fakeEmployeeTransport.employeesTableHttpCode = 403
+        fakeEmployeeTransport.employeesTableExists = false
+
+        val report = createEngine().syncWithSupabase(isInitialInstallPull = true)
+
+        assertTrue(report.permissionDenied)
+        assertFalse(report.schemaHealthy)
+        assertFalse(report.isFullySynced)
+        assertTrue(report.missingTables.isEmpty())
+        assertTrue(report.errorMessage?.contains("403") == true)
+        assertEquals(1, report.pendingEmployeeQueueRemaining)
+    }
+
+    @Test
+    fun postUploadVerificationDetectsMissingRecordAndEmitsProgress() = runBlocking {
+        seedAll56VerifiedLocally()
+        val progressStages = mutableListOf<String>()
+
+        // Simulate transport dropping ID 4974 silently on upsert
+        fakeEmployeeTransport.dropOnUpsertIds.add("4974")
+
+        val report = createEngine().syncWithSupabase(
+            isInitialInstallPull = true,
+            onProgress = { p -> progressStages.add(p.stage) }
+        )
+
+        assertTrue(progressStages.isNotEmpty())
+        assertTrue(progressStages.any { it.contains("Verifying", ignoreCase = true) })
+        assertFalse(report.verificationPassed)
+        assertFalse(report.isFullySynced)
+        assertEquals(55, report.remoteEmployeesAfter)
+        assertTrue(report.verificationMessage.contains("4974"))
+    }
+
+    @Test
+    fun storageListPureKotlinParserHandlesRootAndNestedFoldersWithoutOrgJson() {
+        val sampleListJson = """
+            [
+              {"name": "employees", "id": null},
+              {"name": "237.jpg", "id": "obj-1"},
+              {"name": ".emptyFolderPlaceholder", "id": "obj-2"}
+            ]
+        """.trimIndent()
+        val folders = com.example.data.remote.SupabasePayloadMapper.extractSubfolderNames(sampleListJson)
+        assertEquals(listOf("employees"), folders)
+
+        val parsedRoot = com.example.data.remote.SupabasePayloadMapper.parseStorageListObjectNames(
+            jsonText = sampleListJson,
+            prefix = ""
+        ) { path -> "https://supabase.test/storage/v1/object/public/employee-photos/$path" }
+
+        assertEquals(1, parsedRoot.size)
+        assertEquals("237", parsedRoot[0].employeeId)
+        assertEquals("237.jpg", parsedRoot[0].storagePath)
+    }
+
+    @Test
+    fun publishableKeyOmitsBearerWhenSignedOutAndUsesOwnerJwtWhenSignedIn() {
+        val pubKey = "sb_publishable_example123456"
+        val ownerJwt = "eyJhbGciOiJIUzI1NiJ9.owner.signature"
+        val legacyAnonJwt = "eyJhbGciOiJIUzI1NiJ9.anon.signature"
+
+        assertTrue(SupabaseConfig.isPublishableKey(pubKey))
+        assertFalse(SupabaseConfig.isPublishableKey(legacyAnonJwt))
+
+        // Public read-only with sb_publishable_ -> no Authorization header (apikey only)
+        assertNull(SupabaseConfig.resolveAuthorizationHeader(ownerAccessToken = null, projectKey = pubKey))
+        assertNull(SupabaseConfig.resolveAuthorizationHeader(ownerAccessToken = "   ", projectKey = pubKey))
+
+        // Authenticated Owner with sb_publishable_ -> Bearer <ownerJwt>
+        assertEquals(
+            "Bearer $ownerJwt",
+            SupabaseConfig.resolveAuthorizationHeader(ownerAccessToken = ownerJwt, projectKey = pubKey)
+        )
+
+        // Legacy anon JWT fallback without session
+        assertEquals(
+            "Bearer $legacyAnonJwt",
+            SupabaseConfig.resolveAuthorizationHeader(ownerAccessToken = null, projectKey = legacyAnonJwt)
+        )
+
+        // Canonical bucket name enforced
+        assertEquals("employee-photos", SupabaseConfig.effectiveBucket)
+    }
+
+    @Test
+    fun authJsonMapperParsesSessionErrorsAndExpirySafely() {
+        val sessionJson = """
+            {
+              "access_token": "jwt.token.value",
+              "refresh_token": "refresh_123",
+              "expires_in": 3600,
+              "expires_at": 1800000000,
+              "user": {
+                "id": "uuid-owner-1",
+                "email": "owner@sab.example"
+              }
+            }
+        """.trimIndent()
+
+        val parsed = SupabaseAuthJsonMapper.parseSession(sessionJson, fallbackEmail = "fallback@sab.example", nowEpochSec = 1799996400L)
+        assertNotNull(parsed)
+        assertEquals("jwt.token.value", parsed!!.accessToken)
+        assertEquals("refresh_123", parsed.refreshToken)
+        assertEquals("uuid-owner-1", parsed.userId)
+        assertEquals("owner@sab.example", parsed.email)
+        assertFalse(parsed.isExpiredOrNearExpiry(nowEpochSec = 1799999000L))
+        assertTrue(parsed.isExpiredOrNearExpiry(nowEpochSec = 1799999950L))
+
+        val invalidCredMsg = SupabaseAuthJsonMapper.parseAuthErrorMessage(
+            """{"error_code":"invalid_credentials","msg":"Invalid login credentials"}""",
+            httpCode = 400
+        )
+        assertEquals("Invalid email or password.", invalidCredMsg)
+        assertEquals(true, SupabaseAuthJsonMapper.parseBooleanRpcResponse("true"))
+        assertEquals(false, SupabaseAuthJsonMapper.parseBooleanRpcResponse("false"))
+        assertNull(SupabaseAuthJsonMapper.parseBooleanRpcResponse("unexpected"))
+    }
+
+    @Test
+    fun readOnlySyncPullsCloudUpdatesWithoutUploadingOrDeletingLocalRecords() = runBlocking {
+        seedAll56VerifiedLocally()
+        // Pre-populate cloud with 1 updated record and 1 new record from owner
+        fakeEmployeeTransport.remoteEmployees["237"] = SupabaseEmployeeRecord(
+            employeeId = "237",
+            fullName = "Anower Hossain",
+            designation = "Senior Tech Leader",
+            department = "Electroplating",
+            contactNumber = "01861748157",
+            joiningDate = "2018-05-01",
+            status = EmploymentStatus.ACTIVE,
+            createdAt = 1000L,
+            updatedAt = 9_999L
+        )
+        fakeEmployeeTransport.remoteEmployees["5001"] = SupabaseEmployeeRecord(
+            employeeId = "5001",
+            fullName = "Cloud Only Worker",
+            designation = "Operator",
+            department = "Electroplating",
+            contactNumber = "01711112222",
+            joiningDate = "2026-02-01",
+            status = EmploymentStatus.ACTIVE,
+            createdAt = 9_000L,
+            updatedAt = 9_999L
+        )
+        // Queue a pending local change that must NOT be pushed when signed out
+        fakeDao.upsertPendingEmployeeSync(PendingEmployeeSyncEntity("4974", EmployeeSyncAction.UPSERT, enqueuedAt = 5_000L))
+
+        val report = createEngine(canWriteToCloud = { false }).syncWithSupabase(isInitialInstallPull = false)
+
+        assertTrue(report.readOnlyMode)
+        assertEquals(0, report.migratedToCloudCount)
+        assertEquals(0, report.pushedDeletesCount)
+        assertFalse(fakeEmployeeTransport.remoteEmployees.containsKey("4974"))
+        // Pending queue preserved for later owner sign-in
+        assertEquals(1, report.pendingEmployeeQueueRemaining)
+        // Local 56 + 1 cloud record = 57 preserved safely and cloud update pulled
+        assertEquals(57, fakeDao.getAllEmployeesOnce().size)
+        assertEquals("Senior Tech Leader", fakeDao.getEmployeeById("237")?.designation)
+        assertNotNull(fakeDao.getEmployeeById("5001"))
+    }
+
     private class FakeSupabaseEmployeeTransport : SupabaseEmployeeTransport {
         val remoteEmployees = linkedMapOf<String, SupabaseEmployeeRecord>()
         val remoteHistory = mutableListOf<SupabaseHistoryRecord>()
@@ -299,8 +471,10 @@ class SupabaseEmployeeSyncTest {
         val bucketPhotos = mutableListOf<RemotePhotoRecord>()
 
         var employeesTableExists = true
+        var employeesTableHttpCode = 200
         var employeePhotosTableExists = true
         var statusHistoryTableExists = true
+        val dropOnUpsertIds = mutableSetOf<String>()
 
         override fun isConfigured(): Boolean = true
 
@@ -311,7 +485,12 @@ class SupabaseEmployeeSyncTest {
                 targetBucket = "employee-photos",
                 configuredBucketRaw = "employee-photos",
                 bucketMismatchDetected = false,
-                employeesTable = SupabaseTableProbe("employees", employeesTableExists, remoteEmployees.size, if (employeesTableExists) 200 else 404),
+                employeesTable = SupabaseTableProbe(
+                    tableName = "employees",
+                    exists = employeesTableExists,
+                    rowCountSampled = remoteEmployees.size,
+                    httpCode = if (employeesTableExists) 200 else employeesTableHttpCode.takeIf { it != 200 } ?: 404
+                ),
                 employeePhotosTable = SupabaseTableProbe("employee_photos", employeePhotosTableExists, remotePhotoRefs.size, if (employeePhotosTableExists) 200 else 404),
                 statusHistoryTable = SupabaseTableProbe("status_history", statusHistoryTableExists, remoteHistory.size, if (statusHistoryTableExists) 200 else 404),
                 storageObjectsFound = bucketPhotos.size
@@ -322,7 +501,8 @@ class SupabaseEmployeeSyncTest {
             Result.success(remoteEmployees.values.toList())
 
         override fun upsertEmployees(records: List<SupabaseEmployeeRecord>): Result<Unit> {
-            records.forEach { remoteEmployees[it.employeeId] = it }
+            records.filterNot { it.employeeId in dropOnUpsertIds }
+                .forEach { remoteEmployees[it.employeeId] = it }
             return Result.success(Unit)
         }
 
@@ -458,6 +638,13 @@ class SupabaseEmployeeSyncTest {
 
         override suspend fun deleteEmployeeById(employeeId: String) {
             employees.value = employees.value.filterNot { it.employeeId == employeeId }
+        }
+
+        override suspend fun deleteEmployeesLocalCacheOnly(employeeIds: List<String>) {
+            val ids = employeeIds.toSet()
+            employees.value = employees.value.filterNot { it.employeeId in ids }
+            history.value = history.value.filterNot { it.employeeId in ids }
+            photoQueue.value = photoQueue.value.filterNot { it.employeeId in ids }
         }
 
         override suspend fun deleteAllEmployees() {

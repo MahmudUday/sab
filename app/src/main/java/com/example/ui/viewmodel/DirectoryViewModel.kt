@@ -24,6 +24,7 @@ import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
+import com.example.data.remote.OwnerAuthResult
 import com.example.data.repository.AddEmployeeResult
 import com.example.data.repository.BackupSerializer
 import com.example.data.repository.BackupZipArchive
@@ -31,6 +32,7 @@ import com.example.data.repository.BulkPhotoImportResult
 import com.example.data.repository.BulkPhotoItemStatus
 import com.example.data.repository.BulkPhotoPreview
 import com.example.data.repository.CloudDirectorySyncReport
+import com.example.data.repository.CloudSyncProgress
 import com.example.data.repository.EmployeeRepository
 import com.example.data.repository.EmployeeValidator
 import com.example.data.repository.ImportExecutionResult
@@ -92,13 +94,23 @@ data class DirectoryUiState(
     val isPhotoSyncRunning: Boolean = false,
     val isDirectoryCloudSyncing: Boolean = false,
     val isSupabaseConfigured: Boolean = false,
+    val isOwnerSignedIn: Boolean = false,
+    val ownerEmail: String? = null,
     val isLoading: Boolean = true
+)
+
+@Immutable
+data class OwnerAuthUiState(
+    val isSigningIn: Boolean = false,
+    val errorMessage: String? = null
 )
 
 sealed class UiFeedbackEvent {
     data class ShowSnackbar(val message: String) : UiFeedbackEvent()
     data class AddFormError(val message: String) : UiFeedbackEvent()
     data class EmployeeSaved(val savedId: String, val renamedFromId: String? = null) : UiFeedbackEvent()
+    data class RequestOwnerSignIn(val reason: String? = null) : UiFeedbackEvent()
+    data class OwnerSignedIn(val email: String) : UiFeedbackEvent()
 }
 
 sealed interface BulkPhotoImportUiState {
@@ -119,8 +131,12 @@ enum class ImportSourceFormat { JSON, CSV, ZIP }
 class DirectoryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = AppDatabase.getInstance(application)
-    private val repository = EmployeeRepository(application, database.employeeDao())
     private val settingsStore = SettingsDataStore(application)
+    private val repository = EmployeeRepository(
+        context = application,
+        employeeDao = database.employeeDao(),
+        settingsStore = settingsStore
+    )
 
     private val _searchQuery = MutableStateFlow("")
     private val _searchResetVersion = MutableStateFlow(0)
@@ -132,6 +148,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var titleTapCount = 0
     private var lastTitleTapTime = 0L
+
+    private val _ownerAuthUiState = MutableStateFlow(OwnerAuthUiState())
+    val ownerAuthUiState: StateFlow<OwnerAuthUiState> = _ownerAuthUiState.asStateFlow()
 
     private val _importPreviewState = MutableStateFlow<ImportPreview?>(null)
     val importPreviewState: StateFlow<ImportPreview?> = _importPreviewState.asStateFlow()
@@ -145,8 +164,20 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _cloudSyncReport = MutableStateFlow<CloudDirectorySyncReport?>(null)
     val cloudSyncReport: StateFlow<CloudDirectorySyncReport?> = _cloudSyncReport.asStateFlow()
 
+    private val _cloudSyncProgress = MutableStateFlow<CloudSyncProgress?>(null)
+    val cloudSyncProgress: StateFlow<CloudSyncProgress?> = _cloudSyncProgress.asStateFlow()
+
     private val _isPhotoSyncRunning = MutableStateFlow(false)
     private val _isDirectoryCloudSyncing = MutableStateFlow(false)
+
+    @Volatile
+    private var pendingResyncRequested = false
+
+    @Volatile
+    private var pendingResyncFeedback = false
+
+    @Volatile
+    private var lastCloudSyncFinishedAt = 0L
 
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -218,7 +249,13 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         viewModelScope.launch {
+            settingsStore.preferencesFlow.collect { prefs ->
+                repository.updateOwnerSession(prefs.ownerSession)
+            }
+        }
+        viewModelScope.launch {
             val prefs = settingsStore.preferencesFlow.first()
+            repository.updateOwnerSession(prefs.ownerSession)
             if (!prefs.hasSeededInitialRoster || !prefs.hasVerifiedExcelSyncV2) {
                 val report = repository.syncVerifiedExcelRoster(overwriteConflicts = false)
                 _verifiedSyncReport.value = report
@@ -275,20 +312,22 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                     viewModelScope.launch {
                         val hasPending = repository.pendingPhotoSyncs.first().isNotEmpty() ||
                             repository.pendingEmployeeSyncs.first().isNotEmpty() ||
-                            !settingsStore.preferencesFlow.first().hasCompletedInitialCloudPull
-                        if (hasPending) {
+                            !settingsStore.preferencesFlow.first().hasCompletedInitialCloudPull ||
+                            uiState.value.failedPhotoSyncCount > 0
+                        if (hasPending && repository.isSupabaseConfigured()) {
                             syncDirectoryWithCloudInternal(showFeedback = false)
                         }
                     }
                 }
 
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                         viewModelScope.launch {
                             val hasPending = repository.pendingPhotoSyncs.first().isNotEmpty() ||
                                 repository.pendingEmployeeSyncs.first().isNotEmpty() ||
-                                !settingsStore.preferencesFlow.first().hasCompletedInitialCloudPull
-                            if (hasPending) {
+                                !settingsStore.preferencesFlow.first().hasCompletedInitialCloudPull ||
+                                uiState.value.failedPhotoSyncCount > 0
+                            if (hasPending && repository.isSupabaseConfigured()) {
                                 syncDirectoryWithCloudInternal(showFeedback = false)
                             }
                         }
@@ -394,6 +433,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             isPhotoSyncRunning = syncSnapshot.isPhotoSyncRunning,
             isDirectoryCloudSyncing = syncSnapshot.isDirectorySyncing,
             isSupabaseConfigured = repository.isSupabaseConfigured(),
+            isOwnerSignedIn = prefs.ownerSession != null,
+            ownerEmail = prefs.ownerSession?.email?.takeIf { it.isNotBlank() },
             isLoading = false
         )
     }
@@ -428,20 +469,39 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         titleTapCount++
 
         val currentMode = uiState.value.isManagementMode
+        val signedIn = uiState.value.isOwnerSignedIn
         if (titleTapCount in 4..6) {
             val remaining = 7 - titleTapCount
-            val action = if (currentMode) "lock" else "unlock"
+            val action = when {
+                currentMode -> "lock"
+                signedIn -> "unlock"
+                else -> "open Owner Sign In for"
+            }
             viewModelScope.launch {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("$remaining more taps to $action Management Mode"))
             }
         } else if (titleTapCount >= 7) {
             titleTapCount = 0
-            setManagementMode(!currentMode)
+            if (currentMode) {
+                setManagementMode(false)
+            } else if (signedIn) {
+                setManagementMode(true)
+            } else {
+                requestOwnerSignIn("Sign in with your Supabase Owner account to unlock Management Mode.")
+            }
         }
     }
 
     fun setManagementMode(enabled: Boolean) {
         viewModelScope.launch {
+            if (enabled && !uiState.value.isOwnerSignedIn) {
+                _events.emit(
+                    UiFeedbackEvent.RequestOwnerSignIn(
+                        "Owner authentication is required before unlocking Management Mode."
+                    )
+                )
+                return@launch
+            }
             settingsStore.setManagementMode(enabled)
             val msg = if (enabled) {
                 "Management Mode enabled — editing controls unlocked"
@@ -449,6 +509,59 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 "Management Mode locked — read-only browsing active"
             }
             _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
+        }
+    }
+
+    fun requestOwnerSignIn(reason: String? = null) {
+        _ownerAuthUiState.value = OwnerAuthUiState(isSigningIn = false, errorMessage = null)
+        viewModelScope.launch {
+            _events.emit(UiFeedbackEvent.RequestOwnerSignIn(reason))
+        }
+    }
+
+    fun clearOwnerAuthError() {
+        _ownerAuthUiState.value = _ownerAuthUiState.value.copy(errorMessage = null)
+    }
+
+    fun signInOwner(email: String, password: String) {
+        if (_ownerAuthUiState.value.isSigningIn) return
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || password.isEmpty()) {
+            _ownerAuthUiState.value = OwnerAuthUiState(
+                isSigningIn = false,
+                errorMessage = "Enter both your owner email and password."
+            )
+            return
+        }
+        viewModelScope.launch {
+            _ownerAuthUiState.value = OwnerAuthUiState(isSigningIn = true, errorMessage = null)
+            when (val result = repository.signInOwner(cleanEmail, password)) {
+                is OwnerAuthResult.Success -> {
+                    _ownerAuthUiState.value = OwnerAuthUiState(isSigningIn = false, errorMessage = null)
+                    val signedEmail = result.session.email.ifBlank { cleanEmail }
+                    _events.emit(UiFeedbackEvent.OwnerSignedIn(signedEmail))
+                    _events.emit(
+                        UiFeedbackEvent.ShowSnackbar(
+                            "Signed in as Owner ($signedEmail). Management Mode unlocked."
+                        )
+                    )
+                    launch { syncDirectoryWithCloudInternal(showFeedback = false) }
+                }
+                is OwnerAuthResult.Error -> {
+                    _ownerAuthUiState.value = OwnerAuthUiState(
+                        isSigningIn = false,
+                        errorMessage = result.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun signOutOwner() {
+        viewModelScope.launch {
+            repository.signOutOwner()
+            _ownerAuthUiState.value = OwnerAuthUiState()
+            _events.emit(UiFeedbackEvent.ShowSnackbar("Signed out — read-only mode active"))
         }
     }
 
@@ -1081,6 +1194,15 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun syncDirectoryOnForegroundIfStale(minIntervalMs: Long = 30_000L) {
+        if (!repository.isSupabaseConfigured() || _isDirectoryCloudSyncing.value) return
+        val now = System.currentTimeMillis()
+        if (lastCloudSyncFinishedAt > 0L && (now - lastCloudSyncFinishedAt) < minIntervalMs) return
+        viewModelScope.launch {
+            syncDirectoryWithCloudInternal(showFeedback = false)
+        }
+    }
+
     fun syncDirectoryWithCloud(showFeedback: Boolean = true) {
         viewModelScope.launch {
             syncDirectoryWithCloudInternal(showFeedback = showFeedback)
@@ -1088,27 +1210,45 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private suspend fun syncDirectoryWithCloudInternal(showFeedback: Boolean): CloudDirectorySyncReport? {
-        if (_isDirectoryCloudSyncing.value) return null
+        if (_isDirectoryCloudSyncing.value) {
+            pendingResyncRequested = true
+            if (showFeedback) pendingResyncFeedback = true
+            return null
+        }
         _isDirectoryCloudSyncing.value = true
+        var lastReport: CloudDirectorySyncReport? = null
+        var feedbackForRun = showFeedback
         return try {
-            val prefs = settingsStore.preferencesFlow.first()
-            val report = repository.syncDirectoryWithSupabase(
-                isInitialInstallPull = !prefs.hasCompletedInitialCloudPull
-            )
-            _cloudSyncReport.value = report
-            if (report.schemaHealthy && !report.isOffline && report.errorMessage == null) {
-                settingsStore.setInitialCloudPullDone(true)
-            }
-            if (showFeedback && report.summaryMessage.isNotBlank()) {
-                _events.emit(UiFeedbackEvent.ShowSnackbar(report.summaryMessage))
-            }
-            report
+            do {
+                pendingResyncRequested = false
+                pendingResyncFeedback = false
+                val prefs = settingsStore.preferencesFlow.first()
+                repository.updateOwnerSession(prefs.ownerSession)
+                val report = repository.syncDirectoryWithSupabase(
+                    isInitialInstallPull = !prefs.hasCompletedInitialCloudPull,
+                    onProgress = { progress -> _cloudSyncProgress.value = progress }
+                )
+                lastReport = report
+                _cloudSyncReport.value = report
+                lastCloudSyncFinishedAt = System.currentTimeMillis()
+                if (report.schemaHealthy && !report.isOffline && !report.permissionDenied) {
+                    settingsStore.setInitialCloudPullDone(true)
+                }
+                if (feedbackForRun && report.summaryMessage.isNotBlank()) {
+                    _events.emit(UiFeedbackEvent.ShowSnackbar(report.summaryMessage))
+                }
+                feedbackForRun = pendingResyncFeedback
+            } while (pendingResyncRequested)
+            lastReport
         } catch (t: Throwable) {
-            if (showFeedback) {
+            if (feedbackForRun) {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Supabase sync error: ${t.message}"))
             }
-            null
+            lastReport
         } finally {
+            pendingResyncRequested = false
+            pendingResyncFeedback = false
+            _cloudSyncProgress.value = null
             _isDirectoryCloudSyncing.value = false
         }
     }

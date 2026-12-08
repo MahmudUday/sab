@@ -15,13 +15,19 @@ import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncAction
 import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
+import com.example.data.local.SettingsDataStore
+import com.example.data.remote.HttpUrlConnectionSupabaseAuthClient
 import com.example.data.remote.HttpUrlConnectionSupabaseClient
 import com.example.data.remote.HttpUrlConnectionSupabaseEmployeeClient
+import com.example.data.remote.OwnerAuthResult
+import com.example.data.remote.OwnerSession
+import com.example.data.remote.SupabaseAuthTransport
 import com.example.data.remote.SupabaseConfig
 import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabasePhotoTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
@@ -79,9 +85,24 @@ data class BulkPhotoImportResult(
 class EmployeeRepository(
     private val context: Context,
     private val employeeDao: EmployeeDao,
-    private val supabaseClient: SupabasePhotoTransport = HttpUrlConnectionSupabaseClient(),
-    private val supabaseEmployeeClient: SupabaseEmployeeTransport = HttpUrlConnectionSupabaseEmployeeClient()
+    supabaseClientOverride: SupabasePhotoTransport? = null,
+    supabaseEmployeeClientOverride: SupabaseEmployeeTransport? = null,
+    private val authTransport: SupabaseAuthTransport = HttpUrlConnectionSupabaseAuthClient(),
+    private val settingsStore: SettingsDataStore? = null
 ) {
+    @Volatile
+    private var cachedOwnerSession: OwnerSession? = null
+
+    private val supabaseClient: SupabasePhotoTransport =
+        supabaseClientOverride ?: HttpUrlConnectionSupabaseClient(
+            accessTokenProvider = { cachedOwnerSession?.accessToken }
+        )
+
+    private val supabaseEmployeeClient: SupabaseEmployeeTransport =
+        supabaseEmployeeClientOverride ?: HttpUrlConnectionSupabaseEmployeeClient(
+            accessTokenProvider = { cachedOwnerSession?.accessToken }
+        )
+
     val allEmployees: Flow<List<EmployeeEntity>> = employeeDao.getAllEmployees()
     val pendingPhotoSyncs: Flow<List<PendingPhotoSyncEntity>> = employeeDao.observePendingPhotoSyncs()
     val pendingEmployeeSyncs: Flow<List<PendingEmployeeSyncEntity>> = employeeDao.observePendingEmployeeSyncs()
@@ -90,14 +111,16 @@ class EmployeeRepository(
         employeeDao = employeeDao,
         supabase = supabaseClient,
         photoDirProvider = { photoStorageDir() },
-        isOnline = { isNetworkConnected() }
+        isOnline = { isNetworkConnected() },
+        canWriteToCloud = { cachedOwnerSession != null }
     )
 
     private val cloudSyncEngine = EmployeeCloudSyncEngine(
         employeeDao = employeeDao,
         transport = supabaseEmployeeClient,
         photoTransport = supabaseClient,
-        isOnline = { isNetworkConnected() }
+        isOnline = { isNetworkConnected() },
+        canWriteToCloud = { cachedOwnerSession != null }
     )
 
     fun observeEmployee(employeeId: String): Flow<EmployeeEntity?> =
@@ -107,6 +130,60 @@ class EmployeeRepository(
         employeeDao.observeStatusHistory(employeeId)
 
     fun isSupabaseConfigured(): Boolean = supabaseClient.isConfigured()
+
+    fun updateOwnerSession(session: OwnerSession?) {
+        cachedOwnerSession = session
+    }
+
+    fun isOwnerSignedIn(): Boolean = cachedOwnerSession != null
+
+    suspend fun signInOwner(email: String, password: String): OwnerAuthResult = withContext(Dispatchers.IO) {
+        val result = authTransport.signInWithPassword(email, password)
+        if (result is OwnerAuthResult.Success) {
+            cachedOwnerSession = result.session
+            settingsStore?.saveOwnerSession(result.session, enableManagementMode = true)
+        }
+        result
+    }
+
+    suspend fun signOutOwner() = withContext(Dispatchers.IO) {
+        val token = cachedOwnerSession?.accessToken
+        cachedOwnerSession = null
+        if (!token.isNullOrBlank()) {
+            authTransport.signOut(token)
+        }
+        settingsStore?.clearOwnerSession()
+    }
+
+    suspend fun ensureFreshOwnerSession(): OwnerSession? = withContext(Dispatchers.IO) {
+        val current = cachedOwnerSession ?: settingsStore?.preferencesFlow?.first()?.ownerSession?.also {
+            cachedOwnerSession = it
+        } ?: return@withContext null
+
+        if (!current.isExpiredOrNearExpiry()) {
+            return@withContext current
+        }
+        if (!isNetworkConnected() || !supabaseEmployeeClient.isConfigured()) {
+            return@withContext current
+        }
+
+        when (val refreshed = authTransport.refreshSession(current.refreshToken)) {
+            is OwnerAuthResult.Success -> {
+                cachedOwnerSession = refreshed.session
+                settingsStore?.saveOwnerSession(refreshed.session, enableManagementMode = false)
+                refreshed.session
+            }
+            is OwnerAuthResult.Error -> {
+                if (refreshed.isInvalidCredentials || refreshed.isNotOwner) {
+                    cachedOwnerSession = null
+                    settingsStore?.clearOwnerSession()
+                    null
+                } else {
+                    current
+                }
+            }
+        }
+    }
 
     private fun photoStorageDir(): File {
         return File(context.filesDir, "employee_photos").apply {
@@ -120,8 +197,7 @@ class EmployeeRepository(
                 ?: return false
             val network = cm.activeNetwork ?: return false
             val caps = cm.getNetworkCapabilities(network) ?: return false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         }.getOrDefault(false)
     }
 
@@ -739,24 +815,85 @@ class EmployeeRepository(
         }
 
     suspend fun syncPendingPhotos(): PhotoSyncSummary = withContext(Dispatchers.IO) {
+        ensureFreshOwnerSession()
         photoSyncEngine.syncPendingPhotos()
     }
 
     suspend fun recoverPhotosFromSupabase(): CloudRecoverySummary = withContext(Dispatchers.IO) {
+        ensureFreshOwnerSession()
         photoSyncEngine.recoverPhotosFromSupabase()
     }
 
-    suspend fun syncDirectoryWithSupabase(isInitialInstallPull: Boolean = false): CloudDirectorySyncReport =
-        withContext(Dispatchers.IO) {
-            if (isNetworkConnected() && supabaseClient.isConfigured()) {
-                photoSyncEngine.syncPendingPhotos()
-            }
-            val report = cloudSyncEngine.syncWithSupabase(isInitialInstallPull = isInitialInstallPull)
-            if (report.schemaHealthy && !report.isOffline && report.isConfigured) {
-                photoSyncEngine.recoverPhotosFromSupabase()
-            }
-            report
+    suspend fun syncDirectoryWithSupabase(
+        isInitialInstallPull: Boolean = false,
+        onProgress: (CloudSyncProgress) -> Unit = {}
+    ): CloudDirectorySyncReport = withContext(Dispatchers.IO) {
+        ensureFreshOwnerSession()
+        if (!supabaseEmployeeClient.isConfigured() || !isNetworkConnected()) {
+            return@withContext cloudSyncEngine.syncWithSupabase(
+                isInitialInstallPull = isInitialInstallPull,
+                onProgress = onProgress
+            )
         }
+
+        onProgress(CloudSyncProgress("Checking Supabase", "Checking database tables & Storage bucket...", 1, 6))
+        val preHealth = cloudSyncEngine.inspectHealthOnly()
+        val health = preHealth.getOrNull()
+        if (health == null || health.permissionErrorMessage != null || !health.isSchemaHealthy) {
+            return@withContext cloudSyncEngine.syncWithSupabase(
+                isInitialInstallPull = isInitialInstallPull,
+                onProgress = onProgress
+            )
+        }
+
+        val photoUploadSummary = photoSyncEngine.syncPendingPhotos { done, total, detail ->
+            onProgress(
+                CloudSyncProgress(
+                    stage = "Uploading Local Photos",
+                    detail = detail,
+                    processed = done,
+                    total = total
+                )
+            )
+        }
+
+        val report = cloudSyncEngine.syncWithSupabase(
+            isInitialInstallPull = isInitialInstallPull,
+            photoSyncSummary = photoUploadSummary,
+            onProgress = onProgress
+        )
+
+        var finalReport = report
+        if (report.schemaHealthy && !report.permissionDenied && !report.isOffline && report.isConfigured) {
+            val recovery = photoSyncEngine.recoverPhotosFromSupabase { done, total, detail ->
+                onProgress(
+                    CloudSyncProgress(
+                        stage = "Caching Cloud Photos",
+                        detail = detail,
+                        processed = done,
+                        total = total
+                    )
+                )
+            }
+            val combinedErrors = (report.failedDetails + recovery.failedItems).distinct()
+            finalReport = report.copy(
+                photoDownloadedCount = recovery.downloadedCount,
+                photoFailedCount = report.photoFailedCount + recovery.failedCount,
+                failedDetails = combinedErrors,
+                verificationPassed = report.verificationPassed && recovery.failedCount == 0 && combinedErrors.isEmpty(),
+                errorMessage = report.errorMessage ?: recovery.failedItems.firstOrNull()
+            )
+        }
+        onProgress(
+            CloudSyncProgress(
+                stage = if (finalReport.isFullySynced) "Verified Complete" else "Sync Finished",
+                detail = finalReport.verificationMessage.ifBlank { finalReport.summaryMessage },
+                processed = 6,
+                total = 6
+            )
+        )
+        finalReport
+    }
 
     private fun backupStorageDir(): File {
         return File(context.filesDir, "backups").apply {

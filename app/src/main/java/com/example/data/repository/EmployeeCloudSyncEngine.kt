@@ -4,9 +4,9 @@ import com.example.data.local.EmployeeDao
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmployeeSyncAction
 import com.example.data.model.PhotoSyncStatus
-import com.example.data.model.StatusHistoryEntity
 import com.example.data.remote.RemotePhotoRecord
 import com.example.data.remote.SupabaseConfig
+import com.example.data.remote.SupabaseDatabaseHealth
 import com.example.data.remote.SupabaseEmployeeRecord
 import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabaseHistoryRecord
@@ -17,34 +17,64 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.Locale
 
+data class CloudSyncProgress(
+    val stage: String,
+    val detail: String = "",
+    val processed: Int = 0,
+    val total: Int = 0
+) {
+    val fraction: Float?
+        get() = if (total > 0) (processed.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+}
+
 data class CloudDirectorySyncReport(
     val executedAt: Long = System.currentTimeMillis(),
     val isConfigured: Boolean = false,
     val isOffline: Boolean = false,
+    val readOnlyMode: Boolean = false,
     val schemaHealthy: Boolean = false,
+    val permissionDenied: Boolean = false,
     val missingTables: List<String> = emptyList(),
     val bucketMismatchWarning: String? = null,
+    val bucketAccessible: Boolean = true,
+    val bucketError: String? = null,
     val targetBucket: String = SupabaseConfig.DEFAULT_PHOTO_BUCKET,
     val remoteEmployeesBefore: Int = 0,
     val remoteEmployeesAfter: Int = 0,
     val localEmployeesAfter: Int = 0,
     val migratedToCloudCount: Int = 0,
     val patchedRemoteFieldsCount: Int = 0,
+    val unchangedCount: Int = 0,
     val pulledToDeviceCount: Int = 0,
     val pushedDeletesCount: Int = 0,
     val storagePhotosFoundCount: Int = 0,
     val photosLinkedInCloudCount: Int = 0,
     val photosLinkedLocallyCount: Int = 0,
+    val photoUploadedCount: Int = 0,
+    val photoDeduplicatedCount: Int = 0,
+    val photoDownloadedCount: Int = 0,
+    val photoFailedCount: Int = 0,
     val unmatchedPhotoFiles: List<String> = emptyList(),
+    val failedDetails: List<String> = emptyList(),
     val pendingEmployeeQueueRemaining: Int = 0,
     val historyMigratedCount: Int = 0,
     val historyPulledCount: Int = 0,
+    val verificationPassed: Boolean = false,
+    val verificationMessage: String = "",
     val errorMessage: String? = null,
     val summaryMessage: String = "",
     val sqlSchemaScript: String = SupabaseSchemaSql.SCRIPT
 ) {
     val isFullySynced: Boolean
-        get() = isConfigured && !isOffline && schemaHealthy && errorMessage == null && pendingEmployeeQueueRemaining == 0
+        get() = isConfigured &&
+            !isOffline &&
+            schemaHealthy &&
+            !permissionDenied &&
+            verificationPassed &&
+            errorMessage == null &&
+            pendingEmployeeQueueRemaining == 0 &&
+            photoFailedCount == 0 &&
+            failedDetails.isEmpty()
 }
 
 class EmployeeCloudSyncEngine(
@@ -52,22 +82,38 @@ class EmployeeCloudSyncEngine(
     private val transport: SupabaseEmployeeTransport,
     private val photoTransport: SupabasePhotoTransport,
     private val isOnline: () -> Boolean,
+    private val canWriteToCloud: () -> Boolean = { true },
     private val localFileExists: (String) -> Boolean = { path -> File(path).exists() }
 ) {
     private val syncMutex = Mutex()
 
-    suspend fun syncWithSupabase(isInitialInstallPull: Boolean = false): CloudDirectorySyncReport =
+    suspend fun inspectHealthOnly(): Result<SupabaseDatabaseHealth> =
+        transport.inspectDatabaseHealth()
+
+    suspend fun syncWithSupabase(
+        isInitialInstallPull: Boolean = false,
+        photoSyncSummary: PhotoSyncSummary? = null,
+        onProgress: (CloudSyncProgress) -> Unit = {}
+    ): CloudDirectorySyncReport =
         syncMutex.withLock {
             val now = System.currentTimeMillis()
             val pendingQueue = employeeDao.getPendingEmployeeSyncsOnce()
+            val photoUploaded = photoSyncSummary?.uploadedCount ?: 0
+            val photoDeduplicated = photoSyncSummary?.deduplicatedCount ?: 0
+            val photoFailedFromUpload = photoSyncSummary?.failedCount ?: 0
+            val accumulatedErrors = mutableListOf<String>().apply {
+                photoSyncSummary?.failedItems?.let { addAll(it) }
+            }
 
             if (!transport.isConfigured()) {
+                val diag = SupabaseConfig.configurationDiagnostic()
+                    ?: "SUPABASE_URL and SUPABASE_ANON_KEY are not configured."
                 return@withLock CloudDirectorySyncReport(
                     executedAt = now,
                     isConfigured = false,
                     pendingEmployeeQueueRemaining = pendingQueue.size,
                     localEmployeesAfter = employeeDao.getAllEmployeesOnce().size,
-                    errorMessage = "SUPABASE_URL and SUPABASE_ANON_KEY are not configured.",
+                    errorMessage = diag,
                     summaryMessage = "Supabase credentials missing in Secrets."
                 )
             }
@@ -83,12 +129,17 @@ class EmployeeCloudSyncEngine(
                 )
             }
 
+            onProgress(CloudSyncProgress("Checking Supabase", "Verifying PostgreSQL tables, RLS & Storage bucket...", 1, 6))
             val health = transport.inspectDatabaseHealth().getOrElse { err ->
                 return@withLock CloudDirectorySyncReport(
                     executedAt = now,
                     isConfigured = true,
                     pendingEmployeeQueueRemaining = pendingQueue.size,
                     localEmployeesAfter = employeeDao.getAllEmployeesOnce().size,
+                    photoUploadedCount = photoUploaded,
+                    photoDeduplicatedCount = photoDeduplicated,
+                    photoFailedCount = photoFailedFromUpload,
+                    failedDetails = accumulatedErrors,
                     errorMessage = err.message ?: "Failed to connect to Supabase.",
                     summaryMessage = "Supabase check failed: ${err.message}"
                 )
@@ -98,7 +149,31 @@ class EmployeeCloudSyncEngine(
                 "Secrets has SUPABASE_STORAGE_BUCKET='${health.configuredBucketRaw}'. App is targeting '${health.targetBucket}' automatically; update the Secret to 'employee-photos'."
             } else null
 
-            val bucketPhotos = transport.listBucketPhotos().getOrDefault(emptyList())
+            val bucketPhotosRes = transport.listBucketPhotos()
+            val bucketPhotos = bucketPhotosRes.getOrDefault(emptyList())
+            val effectiveBucketError = bucketPhotosRes.exceptionOrNull()?.message ?: health.storageError
+            val bucketOk = health.storageAccessible && bucketPhotosRes.isSuccess
+
+            val permError = health.permissionErrorMessage
+            if (permError != null) {
+                val localCount = employeeDao.getAllEmployeesOnce().size
+                return@withLock CloudDirectorySyncReport(
+                    executedAt = now,
+                    isConfigured = true,
+                    schemaHealthy = false,
+                    permissionDenied = true,
+                    missingTables = health.missingTables,
+                    bucketMismatchWarning = bucketWarning,
+                    bucketAccessible = bucketOk,
+                    bucketError = effectiveBucketError,
+                    targetBucket = health.targetBucket,
+                    localEmployeesAfter = localCount,
+                    storagePhotosFoundCount = maxOf(health.storageObjectsFound, bucketPhotos.size),
+                    pendingEmployeeQueueRemaining = pendingQueue.size,
+                    errorMessage = "Supabase permission/auth error ($permError). Verify SUPABASE_ANON_KEY in Secrets and run schema.sql GRANT/RLS statements in Supabase SQL Editor.",
+                    summaryMessage = "Supabase permission or key error ($permError)."
+                )
+            }
 
             if (!health.isSchemaHealthy) {
                 val missingList = health.missingTables.joinToString(", ")
@@ -109,6 +184,8 @@ class EmployeeCloudSyncEngine(
                     schemaHealthy = false,
                     missingTables = health.missingTables,
                     bucketMismatchWarning = bucketWarning,
+                    bucketAccessible = bucketOk,
+                    bucketError = effectiveBucketError,
                     targetBucket = health.targetBucket,
                     remoteEmployeesBefore = health.employeesTable.rowCountSampled,
                     remoteEmployeesAfter = health.employeesTable.rowCountSampled,
@@ -116,27 +193,40 @@ class EmployeeCloudSyncEngine(
                     storagePhotosFoundCount = maxOf(health.storageObjectsFound, bucketPhotos.size),
                     pendingEmployeeQueueRemaining = pendingQueue.size,
                     errorMessage = "Missing PostgreSQL table(s) in Supabase (PGRST205): $missingList. Run schema.sql in Supabase SQL Editor, then tap Sync Now.",
-                    summaryMessage = "0 remote tables found ($missingList missing). Run SQL setup script to enable cloud sync."
+                    summaryMessage = "PostgreSQL tables missing ($missingList). Run SQL setup script to enable cloud sync."
                 )
             }
 
-            // 1. Flush queued DELETE mutations first so deleted records are not resurrected
+            val ownerWriteAllowed = canWriteToCloud()
+
+            // 1. Flush queued DELETE mutations first ONLY when authenticated as Owner
             val deletedKeys = mutableSetOf<String>()
             var pushedDeletes = 0
-            for (item in pendingQueue.filter { it.action == EmployeeSyncAction.DELETE }) {
-                val delRes = transport.deleteEmployee(item.employeeId)
-                if (delRes.isSuccess) {
-                    employeeDao.deletePendingEmployeeSync(item.employeeId)
-                    deletedKeys.add(normKey(item.employeeId))
-                    pushedDeletes++
-                } else {
-                    employeeDao.upsertPendingEmployeeSync(
-                        item.copy(
-                            attemptCount = item.attemptCount + 1,
-                            lastError = delRes.exceptionOrNull()?.message ?: "Delete sync error"
-                        )
-                    )
+            val deleteQueue = pendingQueue.filter { it.action == EmployeeSyncAction.DELETE }
+            if (ownerWriteAllowed) {
+                if (deleteQueue.isNotEmpty()) {
+                    onProgress(CloudSyncProgress("Syncing Deletes", "Applying ${deleteQueue.size} pending delete(s)...", 0, deleteQueue.size))
                 }
+                deleteQueue.forEachIndexed { idx, item ->
+                    val delRes = transport.deleteEmployee(item.employeeId)
+                    if (delRes.isSuccess) {
+                        employeeDao.deletePendingEmployeeSync(item.employeeId)
+                        deletedKeys.add(normKey(item.employeeId))
+                        pushedDeletes++
+                    } else {
+                        val errText = delRes.exceptionOrNull()?.message ?: "Delete sync error"
+                        accumulatedErrors.add("Delete ID ${item.employeeId}: $errText")
+                        employeeDao.upsertPendingEmployeeSync(
+                            item.copy(
+                                attemptCount = item.attemptCount + 1,
+                                lastError = errText
+                            )
+                        )
+                    }
+                    onProgress(CloudSyncProgress("Syncing Deletes", "Processed delete ${idx + 1}/${deleteQueue.size}", idx + 1, deleteQueue.size))
+                }
+            } else {
+                deleteQueue.forEach { deletedKeys.add(normKey(it.employeeId)) }
             }
 
             val pendingUpsertItems = employeeDao.getPendingEmployeeSyncsOnce()
@@ -144,26 +234,38 @@ class EmployeeCloudSyncEngine(
             val pendingUpsertKeys = pendingUpsertItems.map { normKey(it.employeeId) }.toSet()
 
             // 2. Fetch authoritative cloud employees, history, and Storage + table photos
+            onProgress(CloudSyncProgress("Fetching Cloud State", "Reading remote employees, status history & photos...", 2, 6))
             val remoteEmployees = transport.fetchAllEmployees().getOrElse { err ->
                 return@withLock CloudDirectorySyncReport(
                     executedAt = now,
                     isConfigured = true,
                     schemaHealthy = true,
                     bucketMismatchWarning = bucketWarning,
+                    bucketAccessible = bucketOk,
+                    bucketError = effectiveBucketError,
                     targetBucket = health.targetBucket,
                     localEmployeesAfter = employeeDao.getAllEmployeesOnce().size,
                     pushedDeletesCount = pushedDeletes,
                     storagePhotosFoundCount = bucketPhotos.size,
+                    photoUploadedCount = photoUploaded,
+                    photoDeduplicatedCount = photoDeduplicated,
+                    photoFailedCount = photoFailedFromUpload,
+                    failedDetails = accumulatedErrors,
                     pendingEmployeeQueueRemaining = employeeDao.getPendingEmployeeSyncsOnce().size,
                     errorMessage = err.message ?: "Failed to fetch remote employees",
                     summaryMessage = "Cloud fetch failed: ${err.message}"
                 )
             }
 
-            val remoteHistory = transport.fetchAllStatusHistory().getOrDefault(emptyList())
-            val tablePhotoRefs = runCatching {
-                photoTransport.fetchRemotePhotoReferences().getOrDefault(emptyList())
-            }.getOrDefault(emptyList())
+            val remoteHistoryRes = transport.fetchAllStatusHistory()
+            val remoteHistory = remoteHistoryRes.getOrDefault(emptyList())
+            if (remoteHistoryRes.isFailure) {
+                accumulatedErrors.add("Status history fetch: ${remoteHistoryRes.exceptionOrNull()?.message}")
+            }
+
+            val tablePhotoRefsRes = runCatching { photoTransport.fetchRemotePhotoReferences() }
+                .getOrElse { Result.failure(it) }
+            val tablePhotoRefs = tablePhotoRefsRes.getOrDefault(emptyList())
 
             // Merge bucket Storage photos and employee_photos table references keyed by Employee ID
             val mergedPhotoByKey = linkedMapOf<String, RemotePhotoRecord>()
@@ -198,12 +300,13 @@ class EmployeeCloudSyncEngine(
                 .map { "${it.employeeId} (${it.storagePath})" }
 
             val toUpsertCloud = mutableListOf<SupabaseEmployeeRecord>()
+            val cloudActionWasMigration = mutableSetOf<String>()
             val photoRefsToUpsertCloud = mutableListOf<RemotePhotoRecord>()
             val toUpsertLocal = mutableListOf<EmployeeEntity>()
-            val dequeuedUpsertEmployeeIds = mutableListOf<String>()
+            val staleSeedIdsToRemove = mutableListOf<String>()
+            val candidateDequeueByKey = mutableMapOf<String, String>()
 
-            var migratedToCloud = 0
-            var patchedRemoteFields = 0
+            var unchangedCount = 0
             var pulledToDevice = 0
             var photosLinkedInCloud = 0
             var photosLinkedLocally = 0
@@ -217,97 +320,112 @@ class EmployeeCloudSyncEngine(
                 val matchedPhoto = mergedPhotoByKey[key]
                 val localPhotoExists = !local.photoPath.isNullOrBlank() && localFileExists(local.photoPath)
 
-                val candidateUrl = remote?.photoUrl?.takeIf { it.isNotBlank() }
-                    ?: local.remotePhotoUrl?.takeIf { it.isNotBlank() }
+                val candidateUrl = local.remotePhotoUrl?.takeIf { it.isNotBlank() }
+                    ?: remote?.photoUrl?.takeIf { it.isNotBlank() }
                     ?: matchedPhoto?.photoUrl?.takeIf { it.isNotBlank() }
-                val candidateStoragePath = remote?.photoStoragePath?.takeIf { it.isNotBlank() }
+                val candidateStoragePath = local.photoHash?.takeIf { it.isNotBlank() }?.let {
+                    SupabaseConfig.buildObjectPath(local.employeeId, it)
+                } ?: remote?.photoStoragePath?.takeIf { it.isNotBlank() }
                     ?: matchedPhoto?.storagePath?.takeIf { it.isNotBlank() }
-                    ?: local.photoHash?.takeIf { it.isNotBlank() }?.let {
-                        SupabaseConfig.buildObjectPath(local.employeeId, it)
-                    }
-                val candidateHash = remote?.photoHash?.takeIf { it.isNotBlank() }
-                    ?: local.photoHash?.takeIf { it.isNotBlank() }
+                val candidateHash = local.photoHash?.takeIf { it.isNotBlank() }
+                    ?: remote?.photoHash?.takeIf { it.isNotBlank() }
                     ?: matchedPhoto?.photoHash?.takeIf { it.isNotBlank() }
 
                 if (remote == null) {
-                    // Missing in Supabase -> migrate record without modifying local fields
-                    val baseRecord = SupabaseEmployeeRecord.fromEntity(local).copy(
-                        photoUrl = candidateUrl,
-                        photoStoragePath = candidateStoragePath,
-                        photoHash = candidateHash,
-                        photoUpdatedAt = if (local.photoUpdatedAt > 0L) local.photoUpdatedAt else matchedPhoto?.updatedAt ?: 0L
-                    )
-                    toUpsertCloud.add(baseRecord)
-                    migratedToCloud++
-
-                    if (candidateUrl != null && candidateStoragePath != null) {
-                        photosLinkedInCloud++
-                        photoRefsToUpsertCloud.add(
-                            RemotePhotoRecord(
-                                employeeId = local.employeeId,
-                                photoUrl = candidateUrl,
-                                storagePath = candidateStoragePath,
-                                photoHash = candidateHash.orEmpty(),
-                                updatedAt = if (local.photoUpdatedAt > 0L) local.photoUpdatedAt else now
-                            )
+                    if (ownerWriteAllowed) {
+                        val baseRecord = SupabaseEmployeeRecord.fromEntity(local).copy(
+                            photoUrl = candidateUrl,
+                            photoStoragePath = candidateStoragePath,
+                            photoHash = candidateHash,
+                            photoUpdatedAt = if (local.photoUpdatedAt > 0L) local.photoUpdatedAt else matchedPhoto?.updatedAt ?: 0L
                         )
-                    }
+                        toUpsertCloud.add(baseRecord)
+                        cloudActionWasMigration.add(key)
 
-                    if (matchedPhoto != null && local.remotePhotoUrl.isNullOrBlank()) {
-                        toUpsertLocal.add(
-                            local.copy(
-                                remotePhotoUrl = matchedPhoto.photoUrl,
-                                photoHash = local.photoHash ?: matchedPhoto.photoHash.takeIf { it.isNotBlank() },
-                                photoSyncStatus = PhotoSyncStatus.SYNCED,
-                                photoUpdatedAt = if (local.photoUpdatedAt > 0L) local.photoUpdatedAt else now
+                        if (candidateUrl != null && candidateStoragePath != null) {
+                            photosLinkedInCloud++
+                            photoRefsToUpsertCloud.add(
+                                RemotePhotoRecord(
+                                    employeeId = local.employeeId,
+                                    photoUrl = candidateUrl,
+                                    storagePath = candidateStoragePath,
+                                    photoHash = candidateHash.orEmpty(),
+                                    updatedAt = if (local.photoUpdatedAt > 0L) local.photoUpdatedAt else now
+                                )
                             )
-                        )
-                        photosLinkedLocally++
-                    }
+                        }
 
-                    if (key in pendingUpsertKeys) {
-                        dequeuedUpsertEmployeeIds.add(local.employeeId)
+                        if (matchedPhoto != null && local.remotePhotoUrl.isNullOrBlank()) {
+                            toUpsertLocal.add(
+                                local.copy(
+                                    remotePhotoUrl = matchedPhoto.photoUrl,
+                                    photoHash = local.photoHash ?: matchedPhoto.photoHash.takeIf { it.isNotBlank() },
+                                    photoSyncStatus = PhotoSyncStatus.SYNCED,
+                                    photoUpdatedAt = if (local.photoUpdatedAt > 0L) local.photoUpdatedAt else now
+                                )
+                            )
+                            photosLinkedLocally++
+                        }
+
+                        if (key in pendingUpsertKeys) {
+                            candidateDequeueByKey[key] = local.employeeId
+                        }
+                    } else {
+                        // Read-only user: if cloud already has authoritative records and no local edits are pending,
+                        // remove stale bundled seed IDs that were deleted by the owner in Supabase.
+                        if (isInitialInstallPull && remoteEmployees.isNotEmpty() && pendingQueue.isEmpty()) {
+                            staleSeedIdsToRemove.add(local.employeeId)
+                        } else if (matchedPhoto != null && local.remotePhotoUrl.isNullOrBlank()) {
+                            toUpsertLocal.add(
+                                local.copy(
+                                    remotePhotoUrl = matchedPhoto.photoUrl,
+                                    photoHash = local.photoHash ?: matchedPhoto.photoHash.takeIf { it.isNotBlank() },
+                                    photoSyncStatus = PhotoSyncStatus.SYNCED,
+                                    photoUpdatedAt = if (local.photoUpdatedAt > 0L) local.photoUpdatedAt else now
+                                )
+                            )
+                            photosLinkedLocally++
+                        }
                     }
                 } else if (key in pendingUpsertKeys) {
-                    val photoExplicitlyRemoved = local.photoSyncStatus == PhotoSyncStatus.NONE &&
-                        local.photoPath.isNullOrBlank() &&
-                        local.remotePhotoUrl.isNullOrBlank() &&
-                        local.photoUpdatedAt > remote.photoUpdatedAt
-                    val pushed = SupabaseEmployeeRecord.fromEntity(local).copy(
-                        photoUrl = if (photoExplicitlyRemoved) null else (local.remotePhotoUrl?.takeIf { it.isNotBlank() } ?: candidateUrl),
-                        photoStoragePath = if (photoExplicitlyRemoved) null else candidateStoragePath,
-                        photoHash = if (photoExplicitlyRemoved) null else (local.photoHash?.takeIf { it.isNotBlank() } ?: candidateHash),
-                        photoUpdatedAt = maxOf(local.photoUpdatedAt, remote.photoUpdatedAt)
-                    )
-                    toUpsertCloud.add(pushed)
-                    patchedRemoteFields++
-                    dequeuedUpsertEmployeeIds.add(local.employeeId)
+                    if (ownerWriteAllowed) {
+                        val photoExplicitlyRemoved = local.photoSyncStatus == PhotoSyncStatus.NONE &&
+                            local.photoPath.isNullOrBlank() &&
+                            local.remotePhotoUrl.isNullOrBlank() &&
+                            local.photoUpdatedAt > remote.photoUpdatedAt
+                        val pushed = SupabaseEmployeeRecord.fromEntity(local).copy(
+                            photoUrl = if (photoExplicitlyRemoved) null else candidateUrl,
+                            photoStoragePath = if (photoExplicitlyRemoved) null else candidateStoragePath,
+                            photoHash = if (photoExplicitlyRemoved) null else candidateHash,
+                            photoUpdatedAt = maxOf(local.photoUpdatedAt, remote.photoUpdatedAt)
+                        )
+                        toUpsertCloud.add(pushed)
+                        candidateDequeueByKey[key] = local.employeeId
 
-                    if (local.remotePhotoUrl.isNullOrBlank() && !pushed.photoUrl.isNullOrBlank()) {
-                        toUpsertLocal.add(
-                            local.copy(
-                                remotePhotoUrl = pushed.photoUrl,
-                                photoHash = local.photoHash ?: pushed.photoHash,
-                                photoSyncStatus = PhotoSyncStatus.SYNCED,
-                                photoUpdatedAt = pushed.photoUpdatedAt
+                        if (local.remotePhotoUrl.isNullOrBlank() && !pushed.photoUrl.isNullOrBlank()) {
+                            toUpsertLocal.add(
+                                local.copy(
+                                    remotePhotoUrl = pushed.photoUrl,
+                                    photoHash = local.photoHash ?: pushed.photoHash,
+                                    photoSyncStatus = PhotoSyncStatus.SYNCED,
+                                    photoUpdatedAt = pushed.photoUpdatedAt
+                                )
                             )
-                        )
-                        photosLinkedLocally++
-                    }
-                    if (!pushed.photoUrl.isNullOrBlank() && !pushed.photoStoragePath.isNullOrBlank()) {
-                        photoRefsToUpsertCloud.add(
-                            RemotePhotoRecord(
-                                employeeId = local.employeeId,
-                                photoUrl = pushed.photoUrl,
-                                storagePath = pushed.photoStoragePath,
-                                photoHash = pushed.photoHash.orEmpty(),
-                                updatedAt = maxOf(pushed.photoUpdatedAt, now)
+                            photosLinkedLocally++
+                        }
+                        if (!pushed.photoUrl.isNullOrBlank() && !pushed.photoStoragePath.isNullOrBlank()) {
+                            photoRefsToUpsertCloud.add(
+                                RemotePhotoRecord(
+                                    employeeId = local.employeeId,
+                                    photoUrl = pushed.photoUrl,
+                                    storagePath = pushed.photoStoragePath,
+                                    photoHash = pushed.photoHash.orEmpty(),
+                                    updatedAt = maxOf(pushed.photoUpdatedAt, now)
+                                )
                             )
-                        )
+                        }
                     }
                 } else {
-                    // Record exists on both sides & no pending local edit:
-                    // 1) Never overwrite existing valid remote fields; only backfill blank remote fields or link unmatched Storage photo
                     val mergedPhone = remote.contactNumber.ifBlank { local.contactNumber.trim() }
                     val mergedJoining = remote.joiningDate.ifBlank { local.joiningDate.trim() }
                     val mergedDept = remote.department.ifBlank { local.department.trim().ifBlank { "Electroplating" } }
@@ -322,13 +440,15 @@ class EmployeeCloudSyncEngine(
                         ?: matchedPhoto?.photoHash?.takeIf { it.isNotBlank() }
                         ?: local.photoHash?.takeIf { it.isNotBlank() }
 
-                    val remoteNeedsBackfill = mergedPhone != remote.contactNumber ||
-                        mergedJoining != remote.joiningDate ||
-                        mergedDept != remote.department ||
-                        mergedRemarks != remote.remarks ||
-                        mergedPhotoUrl != remote.photoUrl ||
-                        mergedStoragePath != remote.photoStoragePath ||
-                        mergedPhotoHash != remote.photoHash
+                    val remoteNeedsBackfill = ownerWriteAllowed && (
+                        mergedPhone != remote.contactNumber ||
+                            mergedJoining != remote.joiningDate ||
+                            mergedDept != remote.department ||
+                            mergedRemarks != remote.remarks ||
+                            mergedPhotoUrl != remote.photoUrl ||
+                            mergedStoragePath != remote.photoStoragePath ||
+                            mergedPhotoHash != remote.photoHash
+                        )
 
                     val mergedRemote = remote.copy(
                         department = mergedDept,
@@ -344,13 +464,12 @@ class EmployeeCloudSyncEngine(
 
                     if (remoteNeedsBackfill) {
                         toUpsertCloud.add(mergedRemote)
-                        patchedRemoteFields++
                         if (remote.photoUrl.isNullOrBlank() && !mergedPhotoUrl.isNullOrBlank()) {
                             photosLinkedInCloud++
                         }
                     }
 
-                    if (!mergedPhotoUrl.isNullOrBlank() && !mergedStoragePath.isNullOrBlank()) {
+                    if (ownerWriteAllowed && !mergedPhotoUrl.isNullOrBlank() && !mergedStoragePath.isNullOrBlank()) {
                         val existingRef = tablePhotoRefs.firstOrNull { normKey(it.employeeId) == key }
                         if (existingRef == null || existingRef.photoUrl != mergedPhotoUrl) {
                             photoRefsToUpsertCloud.add(
@@ -365,7 +484,6 @@ class EmployeeCloudSyncEngine(
                         }
                     }
 
-                    // 2) Pull authoritative Supabase state to local Room
                     val dataDiffersFromRemote = local.fullName != mergedRemote.fullName ||
                         local.designation != mergedRemote.designation ||
                         local.department != mergedRemote.department ||
@@ -394,11 +512,13 @@ class EmployeeCloudSyncEngine(
                         )
                         if (dataDiffersFromRemote) pulledToDevice++
                         if (photoUrlDiffers) photosLinkedLocally++
+                    } else if (!remoteNeedsBackfill) {
+                        unchangedCount++
                     }
                 }
             }
 
-            // 3B. Pull remote-only employees (fresh reinstall recovery or added from another device)
+            // 3B. Pull remote-only employees (fresh reinstall recovery or added by owner on another device)
             for (remote in remoteEmployees) {
                 val key = normKey(remote.employeeId)
                 if (key in deletedKeys || key in localByKey) continue
@@ -416,11 +536,11 @@ class EmployeeCloudSyncEngine(
                     photoStoragePath = resolvedPath,
                     photoHash = resolvedHash
                 )
-                if (remote.photoUrl.isNullOrBlank() && !resolvedUrl.isNullOrBlank()) {
+                if (ownerWriteAllowed && remote.photoUrl.isNullOrBlank() && !resolvedUrl.isNullOrBlank()) {
                     toUpsertCloud.add(enrichedRemote)
                     photosLinkedInCloud++
                 }
-                if (!resolvedUrl.isNullOrBlank() && !resolvedPath.isNullOrBlank()) {
+                if (ownerWriteAllowed && !resolvedUrl.isNullOrBlank() && !resolvedPath.isNullOrBlank()) {
                     val existingRef = tablePhotoRefs.firstOrNull { normKey(it.employeeId) == key }
                     if (existingRef == null || existingRef.photoUrl != resolvedUrl) {
                         photoRefsToUpsertCloud.add(
@@ -444,99 +564,251 @@ class EmployeeCloudSyncEngine(
             val localHistoryKeys = localHistory.map { historyKey(it.employeeId, it.changedAt, it.newStatus.name) }.toSet()
             val remoteHistoryKeys = remoteHistory.map { historyKey(it.employeeId, it.changedAt, it.newStatus.name) }.toSet()
 
-            val historyToPush = localHistory
-                .filter { normKey(it.employeeId) !in deletedKeys }
-                .filter { historyKey(it.employeeId, it.changedAt, it.newStatus.name) !in remoteHistoryKeys }
-                .map { SupabaseHistoryRecord.fromEntity(it) }
+            val historyToPush = if (ownerWriteAllowed) {
+                localHistory
+                    .filter { normKey(it.employeeId) !in deletedKeys }
+                    .filter { historyKey(it.employeeId, it.changedAt, it.newStatus.name) !in remoteHistoryKeys }
+                    .map { SupabaseHistoryRecord.fromEntity(it) }
+            } else {
+                emptyList()
+            }
 
             val historyToPull = remoteHistory
                 .filter { normKey(it.employeeId) !in deletedKeys }
                 .filter { historyKey(it.employeeId, it.changedAt, it.newStatus.name) !in localHistoryKeys }
                 .map { it.toEntity() }
 
-            // 5. Commit cloud changes first; if any cloud write fails, keep pending queue intact
-            var writeError: String? = null
-            if (toUpsertCloud.isNotEmpty()) {
-                val res = transport.upsertEmployees(toUpsertCloud)
-                if (res.isFailure) {
-                    writeError = res.exceptionOrNull()?.message ?: "Failed to save employees to Supabase"
-                }
-            }
-            if (writeError == null && photoRefsToUpsertCloud.isNotEmpty()) {
-                transport.upsertPhotoReferencesBatch(photoRefsToUpsertCloud)
-            }
-            if (writeError == null && historyToPush.isNotEmpty()) {
-                val histRes = transport.upsertStatusHistory(historyToPush)
-                if (histRes.isFailure) {
-                    writeError = histRes.exceptionOrNull()?.message ?: "Failed to upload status history"
+            // 5. Commit cloud writes ONLY when authenticated as Owner
+            var migratedToCloud = 0
+            var patchedRemoteFields = 0
+            val succeededCloudKeys = mutableSetOf<String>()
+            val failedCloudKeys = mutableSetOf<String>()
+
+            if (ownerWriteAllowed && toUpsertCloud.isNotEmpty()) {
+                val chunks = toUpsertCloud.chunked(25)
+                var processedUpserts = 0
+                for (chunk in chunks) {
+                    onProgress(
+                        CloudSyncProgress(
+                            stage = "Uploading Employee Records",
+                            detail = "Syncing records (${processedUpserts + chunk.size}/${toUpsertCloud.size})...",
+                            processed = processedUpserts + chunk.size,
+                            total = toUpsertCloud.size
+                        )
+                    )
+                    val chunkRes = transport.upsertEmployees(chunk)
+                    if (chunkRes.isSuccess) {
+                        chunk.forEach { rec ->
+                            val k = normKey(rec.employeeId)
+                            succeededCloudKeys.add(k)
+                            if (k in cloudActionWasMigration) migratedToCloud++ else patchedRemoteFields++
+                        }
+                    } else {
+                        for (rec in chunk) {
+                            val singleRes = transport.upsertEmployees(listOf(rec))
+                            val k = normKey(rec.employeeId)
+                            if (singleRes.isSuccess) {
+                                succeededCloudKeys.add(k)
+                                if (k in cloudActionWasMigration) migratedToCloud++ else patchedRemoteFields++
+                            } else {
+                                failedCloudKeys.add(k)
+                                val errText = singleRes.exceptionOrNull()?.message ?: "Upsert failed"
+                                accumulatedErrors.add("Employee ID ${rec.employeeId}: $errText")
+                                employeeDao.upsertPendingEmployeeSync(
+                                    com.example.data.model.PendingEmployeeSyncEntity(
+                                        employeeId = rec.employeeId,
+                                        action = EmployeeSyncAction.UPSERT,
+                                        lastError = errText,
+                                        lastAttemptAt = now
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    processedUpserts += chunk.size
                 }
             }
 
-            if (writeError != null) {
-                val curRemoteCount = remoteEmployees.size
-                return@withLock CloudDirectorySyncReport(
-                    executedAt = now,
-                    isConfigured = true,
-                    schemaHealthy = true,
-                    bucketMismatchWarning = bucketWarning,
-                    targetBucket = health.targetBucket,
-                    remoteEmployeesBefore = remoteEmployees.size,
-                    remoteEmployeesAfter = curRemoteCount,
-                    localEmployeesAfter = localEmployees.size,
-                    pushedDeletesCount = pushedDeletes,
-                    storagePhotosFoundCount = bucketPhotos.size,
-                    unmatchedPhotoFiles = unmatchedPhotos,
-                    pendingEmployeeQueueRemaining = employeeDao.getPendingEmployeeSyncsOnce().size,
-                    errorMessage = writeError,
-                    summaryMessage = "Cloud sync error: $writeError"
+            if (ownerWriteAllowed && photoRefsToUpsertCloud.isNotEmpty()) {
+                onProgress(
+                    CloudSyncProgress(
+                        stage = "Linking Photo URLs",
+                        detail = "Linking ${photoRefsToUpsertCloud.size} photo reference(s) in employee_photos...",
+                        processed = photoRefsToUpsertCloud.size,
+                        total = photoRefsToUpsertCloud.size
+                    )
                 )
+                val refRes = transport.upsertPhotoReferencesBatch(photoRefsToUpsertCloud)
+                if (refRes.isFailure) {
+                    accumulatedErrors.add("employee_photos link error: ${refRes.exceptionOrNull()?.message}")
+                }
             }
 
-            // 6. Commit local Room pull & dequeue successfully pushed items
+            var historyMigratedOk = 0
+            if (ownerWriteAllowed && historyToPush.isNotEmpty()) {
+                onProgress(
+                    CloudSyncProgress(
+                        stage = "Syncing Status History",
+                        detail = "Uploading ${historyToPush.size} status history event(s)...",
+                        processed = historyToPush.size,
+                        total = historyToPush.size
+                    )
+                )
+                val histRes = transport.upsertStatusHistory(historyToPush)
+                if (histRes.isSuccess) {
+                    historyMigratedOk = historyToPush.size
+                } else {
+                    accumulatedErrors.add("status_history sync error: ${histRes.exceptionOrNull()?.message}")
+                }
+            }
+
+            // 6. Commit local Room pull & dequeue ONLY employees whose cloud write did not fail
             if (toUpsertLocal.isNotEmpty() || historyToPull.isNotEmpty()) {
                 employeeDao.applyRemoteCloudPullAtomic(toUpsertLocal, historyToPull)
             }
-            dequeuedUpsertEmployeeIds.forEach { empId ->
-                employeeDao.deletePendingEmployeeSync(empId)
+            if (staleSeedIdsToRemove.isNotEmpty()) {
+                employeeDao.deleteEmployeesLocalCacheOnly(staleSeedIdsToRemove)
+            }
+            if (ownerWriteAllowed) {
+                candidateDequeueByKey.forEach { (key, empId) ->
+                    if (key !in failedCloudKeys) {
+                        employeeDao.deletePendingEmployeeSync(empId)
+                    }
+                }
             }
 
-            val remoteCountAfter = transport.fetchAllEmployees()
-                .map { it.size }
-                .getOrElse { remoteByKey.size + migratedToCloud }
-            val localCountAfter = employeeDao.getAllEmployeesOnce().size
+            // 7. Post-upload verification read: never report false success
+            onProgress(CloudSyncProgress("Verifying Cloud Sync", "Re-reading Supabase records & photo links to verify sync...", 5, 6))
+            val verifyEmployeesRes = transport.fetchAllEmployees()
+            val verifyBucketRes = transport.listBucketPhotos()
+            val latestLocalEmployees = employeeDao.getAllEmployeesOnce()
             val queueRemaining = employeeDao.getPendingEmployeeSyncsOnce().size
 
+            var verificationPassed = false
+            var verificationMessage = ""
+            var verifiedRemoteCount = remoteEmployees.size
+            var verifiedCloudPhotoLinks = 0
+            var storageCountAfter = maxOf(health.storageObjectsFound, bucketPhotos.size)
+
+            if (verifyEmployeesRes.isFailure) {
+                val vErr = verifyEmployeesRes.exceptionOrNull()?.message ?: "Unknown verification error"
+                accumulatedErrors.add("Post-sync verification failed: $vErr")
+                verificationMessage = "Verification failed: could not re-read Supabase records ($vErr)."
+            } else {
+                val remoteAfter = verifyEmployeesRes.getOrThrow()
+                verifiedRemoteCount = remoteAfter.size
+                val remoteAfterByKey = remoteAfter.associateBy { normKey(it.employeeId) }
+                val bucketAfter = verifyBucketRes.getOrElse { bucketPhotos }
+                storageCountAfter = maxOf(storageCountAfter, bucketAfter.size)
+                verifiedCloudPhotoLinks = remoteAfter.count { !it.photoUrl.isNullOrBlank() }
+
+                if (!ownerWriteAllowed) {
+                    val pendingPhotoCount = employeeDao.getPendingPhotoSyncsOnce().size
+                    when {
+                        verifiedRemoteCount == 0 && latestLocalEmployees.isNotEmpty() -> {
+                            verificationPassed = false
+                            verificationMessage = "Supabase has 0 records. Sign in as Owner in Settings to upload ${latestLocalEmployees.size} local records."
+                        }
+                        queueRemaining > 0 || pendingPhotoCount > 0 -> {
+                            verificationPassed = false
+                            verificationMessage = "Read-only sync pulled $verifiedRemoteCount record(s). Sign in as Owner in Settings to upload local queued changes."
+                        }
+                        accumulatedErrors.isNotEmpty() -> {
+                            verificationPassed = false
+                            verificationMessage = "Read-only sync completed with ${accumulatedErrors.size} warning(s): ${accumulatedErrors.first()}"
+                        }
+                        else -> {
+                            verificationPassed = true
+                            verificationMessage = "Verified $verifiedRemoteCount employee record(s) & $verifiedCloudPhotoLinks cloud photo link(s) synced (Read-Only mode)."
+                        }
+                    }
+                } else {
+                    val missingInCloud = latestLocalEmployees
+                        .filter { normKey(it.employeeId) !in deletedKeys }
+                        .filter { normKey(it.employeeId) !in remoteAfterByKey }
+                        .map { it.employeeId }
+
+                    val brokenPhotoLinks = latestLocalEmployees
+                        .filter { !it.remotePhotoUrl.isNullOrBlank() }
+                        .filter { emp ->
+                            val remoteRow = remoteAfterByKey[normKey(emp.employeeId)]
+                            remoteRow == null || remoteRow.photoUrl.isNullOrBlank()
+                        }
+                        .map { it.employeeId }
+
+                    verificationPassed = missingInCloud.isEmpty() &&
+                        brokenPhotoLinks.isEmpty() &&
+                        accumulatedErrors.isEmpty() &&
+                        queueRemaining == 0
+
+                    verificationMessage = when {
+                        missingInCloud.isNotEmpty() ->
+                            "Verification mismatch: ${missingInCloud.size} local ID(s) still missing in Supabase (${missingInCloud.take(5).joinToString(", ")})."
+                        brokenPhotoLinks.isNotEmpty() ->
+                            "Verification mismatch: ${brokenPhotoLinks.size} photo URL(s) missing in Supabase (${brokenPhotoLinks.take(5).joinToString(", ")})."
+                        accumulatedErrors.isNotEmpty() ->
+                            "Synced with ${accumulatedErrors.size} error(s): ${accumulatedErrors.first()}"
+                        queueRemaining > 0 ->
+                            "$queueRemaining queued item(s) still pending retry."
+                        else ->
+                            "Verified $verifiedRemoteCount employee record(s) & $verifiedCloudPhotoLinks cloud photo link(s) live in Supabase."
+                    }
+                }
+            }
+
+            val topErrorMessage = accumulatedErrors.firstOrNull()
+                ?: if (ownerWriteAllowed && !verificationPassed && verificationMessage.isNotBlank()) verificationMessage else null
+
             val summaryParts = buildList {
-                if (migratedToCloud > 0) add("$migratedToCloud migrated to Supabase")
+                if (migratedToCloud > 0) add("$migratedToCloud uploaded to Supabase")
                 if (patchedRemoteFields > 0) add("$patchedRemoteFields updated in cloud")
-                if (pulledToDevice > 0) add("$pulledToDevice restored from cloud")
-                val totalPhotosLinked = maxOf(photosLinkedInCloud, photosLinkedLocally)
-                if (totalPhotosLinked > 0) add("$totalPhotosLinked photo(s) linked")
+                if (pulledToDevice > 0) add("$pulledToDevice pulled to device")
+                if (photoUploaded > 0) add("$photoUploaded photo(s) uploaded")
+                if (photosLinkedInCloud > 0) add("$photosLinkedInCloud photo(s) linked")
                 if (pushedDeletes > 0) add("$pushedDeletes deleted")
-                if (isEmpty()) add("$remoteCountAfter records in sync")
+                if (unchangedCount > 0 && isEmpty()) add("$unchangedCount unchanged")
+                if (isEmpty()) add("$verifiedRemoteCount records in sync")
+            }
+
+            val headline = when {
+                topErrorMessage != null -> "Cloud sync incomplete: $topErrorMessage"
+                !ownerWriteAllowed && !verificationPassed -> verificationMessage
+                !ownerWriteAllowed -> "Read-only sync complete: ${summaryParts.joinToString(" • ")}"
+                else -> "Verified Supabase sync: ${summaryParts.joinToString(" • ")}"
             }
 
             CloudDirectorySyncReport(
                 executedAt = now,
                 isConfigured = true,
+                readOnlyMode = !ownerWriteAllowed,
                 schemaHealthy = true,
                 bucketMismatchWarning = bucketWarning,
+                bucketAccessible = bucketOk && (verifyBucketRes.isSuccess || bucketPhotosRes.isSuccess),
+                bucketError = effectiveBucketError ?: verifyBucketRes.exceptionOrNull()?.message,
                 targetBucket = health.targetBucket,
                 remoteEmployeesBefore = remoteEmployees.size,
-                remoteEmployeesAfter = remoteCountAfter,
-                localEmployeesAfter = localCountAfter,
+                remoteEmployeesAfter = verifiedRemoteCount,
+                localEmployeesAfter = latestLocalEmployees.size,
                 migratedToCloudCount = migratedToCloud,
                 patchedRemoteFieldsCount = patchedRemoteFields,
+                unchangedCount = unchangedCount,
                 pulledToDeviceCount = pulledToDevice,
                 pushedDeletesCount = pushedDeletes,
-                storagePhotosFoundCount = maxOf(health.storageObjectsFound, bucketPhotos.size),
-                photosLinkedInCloudCount = photosLinkedInCloud,
+                storagePhotosFoundCount = storageCountAfter,
+                photosLinkedInCloudCount = maxOf(photosLinkedInCloud, verifiedCloudPhotoLinks),
                 photosLinkedLocallyCount = photosLinkedLocally,
+                photoUploadedCount = photoUploaded,
+                photoDeduplicatedCount = photoDeduplicated,
+                photoFailedCount = photoFailedFromUpload,
                 unmatchedPhotoFiles = unmatchedPhotos,
+                failedDetails = accumulatedErrors,
                 pendingEmployeeQueueRemaining = queueRemaining,
-                historyMigratedCount = historyToPush.size,
+                historyMigratedCount = historyMigratedOk,
                 historyPulledCount = historyToPull.size,
-                summaryMessage = "Supabase sync: ${summaryParts.joinToString(" • ")}"
+                verificationPassed = verificationPassed,
+                verificationMessage = verificationMessage,
+                errorMessage = topErrorMessage,
+                summaryMessage = headline
             )
         }
 

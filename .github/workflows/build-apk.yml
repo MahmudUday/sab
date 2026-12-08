@@ -55,6 +55,24 @@ jobs:
             -Dorg.gradle.workers.max=2 \
             --no-daemon
 
+      - name: Configure Supabase Secrets for Release APK
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_STORAGE_BUCKET: ${{ secrets.SUPABASE_STORAGE_BUCKET }}
+        run: |
+          BUCKET_VAL="${SUPABASE_STORAGE_BUCKET:-employee-photos}"
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            {
+              printf 'SUPABASE_URL=%s\n' "$SUPABASE_URL"
+              printf 'SUPABASE_ANON_KEY=%s\n' "$SUPABASE_ANON_KEY"
+              printf 'SUPABASE_STORAGE_BUCKET=%s\n' "$BUCKET_VAL"
+            } > .env
+            echo "Injected Supabase Secrets into .env for Release APK compilation."
+          else
+            echo "::warning::SUPABASE_URL or SUPABASE_ANON_KEY GitHub Secret is not set; APK will build without live Supabase credentials."
+          fi
+
       - name: Build Signed Release APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -87,6 +105,7 @@ jobs:
               -Dorg.gradle.workers.max=2 \
               --no-daemon
           fi
+          rm -f .env my-upload-key.jks
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4

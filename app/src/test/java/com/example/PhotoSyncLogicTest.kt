@@ -47,12 +47,13 @@ class PhotoSyncLogicTest {
         tempDir.deleteRecursively()
     }
 
-    private fun createEngine(): PhotoSyncEngine {
+    private fun createEngine(canWriteToCloud: () -> Boolean = { true }): PhotoSyncEngine {
         return PhotoSyncEngine(
             employeeDao = fakeDao,
             supabase = fakeSupabase,
             photoDirProvider = { tempDir },
             isOnline = { isDeviceOnline },
+            canWriteToCloud = canWriteToCloud,
             saveDownloadedPhoto = { empId, bytes, dir ->
                 val outFile = File(dir, "emp_${empId}_recovered.jpg").apply {
                     writeBytes(bytes)
@@ -341,6 +342,71 @@ class PhotoSyncLogicTest {
         assertEquals("local_pending_hash", fakeDao.getEmployeeById("468")?.photoHash)
     }
 
+    @Test
+    fun autoEnqueuesLocalPhotosMissingRemoteUrlDuringSync() = runBlocking {
+        val localFile = File(tempDir, "emp_501_local.jpg").apply {
+            writeBytes(byteArrayOf(21, 22, 23, 24))
+        }
+        fakeDao.insertEmployee(
+            EmployeeEntity(
+                employeeId = "501",
+                fullName = "Rafiqul Islam",
+                designation = "Operator",
+                photoPath = localFile.absolutePath,
+                photoHash = null,
+                remotePhotoUrl = null,
+                photoSyncStatus = PhotoSyncStatus.NONE,
+                status = EmploymentStatus.ACTIVE
+            )
+        )
+
+        isDeviceOnline = true
+        val summary = createEngine().syncPendingPhotos()
+
+        assertEquals(1, summary.uploadedCount)
+        assertEquals(0, summary.failedCount)
+        val emp = fakeDao.getEmployeeById("501")!!
+        assertEquals(PhotoSyncStatus.SYNCED, emp.photoSyncStatus)
+        assertNotNull(emp.remotePhotoUrl)
+    }
+
+    @Test
+    fun readOnlyPhotoSyncSkipsUploadsWithoutErrorsWhilePermittingRecovery() = runBlocking {
+        val localFile = File(tempDir, "emp_601_local.jpg").apply {
+            writeBytes(byteArrayOf(31, 32, 33, 34))
+        }
+        fakeDao.insertEmployee(
+            EmployeeEntity(
+                employeeId = "601",
+                fullName = "Read Only Test",
+                designation = "Operator",
+                photoPath = localFile.absolutePath,
+                photoHash = "local_hash_601",
+                photoSyncStatus = PhotoSyncStatus.PENDING_UPLOAD,
+                status = EmploymentStatus.ACTIVE
+            )
+        )
+        fakeDao.upsertPendingPhotoSync(
+            PendingPhotoSyncEntity(
+                employeeId = "601",
+                localFilePath = localFile.absolutePath,
+                photoHash = "local_hash_601",
+                storageObjectPath = "employees/601/local_hash_601.jpg",
+                action = PhotoSyncAction.UPLOAD,
+                enqueuedAt = 100L
+            )
+        )
+
+        isDeviceOnline = true
+        val summary = createEngine(canWriteToCloud = { false }).syncPendingPhotos()
+
+        assertTrue(summary.skippedOwnerAuth)
+        assertEquals(0, summary.uploadedCount)
+        assertEquals(0, summary.failedCount)
+        assertEquals(1, summary.pendingRemaining)
+        assertEquals(0, fakeSupabase.uploadCalls)
+    }
+
     private class FakeSupabasePhotoTransport : SupabasePhotoTransport {
         val storageObjects = mutableMapOf<String, ByteArray>()
         val remoteTable = mutableMapOf<String, RemotePhotoRecord>()
@@ -482,6 +548,13 @@ class PhotoSyncLogicTest {
 
         override suspend fun deleteEmployeeById(employeeId: String) {
             employees.value = employees.value.filterNot { it.employeeId == employeeId }
+        }
+
+        override suspend fun deleteEmployeesLocalCacheOnly(employeeIds: List<String>) {
+            val ids = employeeIds.toSet()
+            employees.value = employees.value.filterNot { it.employeeId in ids }
+            history.value = history.value.filterNot { it.employeeId in ids }
+            syncQueue.value = syncQueue.value.filterNot { it.employeeId in ids }
         }
 
         override suspend fun deleteAllEmployees() {

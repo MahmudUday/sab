@@ -407,6 +407,15 @@ interface EmployeeDao {
     }
 
     @Transaction
+    suspend fun deleteEmployeesLocalCacheOnly(employeeIds: List<String>) {
+        employeeIds.forEach { id ->
+            deletePendingPhotoSync(id)
+            deleteStatusHistoryForEmployee(id)
+            deleteEmployeeById(id)
+        }
+    }
+
+    @Transaction
     suspend fun deleteAllWithHistory() {
         deleteAllPendingEmployeeSyncs()
         deleteAllPendingPhotoSyncs()

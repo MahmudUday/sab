@@ -127,7 +127,10 @@ data class SupabaseTableProbe(
     val httpCode: Int = 0,
     val errorCode: String = "",
     val errorMessage: String = ""
-)
+) {
+    val isAuthOrPermissionError: Boolean
+        get() = httpCode == 401 || httpCode == 403 || errorCode.equals("42501", ignoreCase = true)
+}
 
 data class SupabaseDatabaseHealth(
     val isConfigured: Boolean,
@@ -138,13 +141,23 @@ data class SupabaseDatabaseHealth(
     val employeesTable: SupabaseTableProbe,
     val employeePhotosTable: SupabaseTableProbe,
     val statusHistoryTable: SupabaseTableProbe,
-    val storageObjectsFound: Int
+    val storageObjectsFound: Int,
+    val storageAccessible: Boolean = true,
+    val storageError: String? = null
 ) {
     val missingTables: List<String>
         get() = buildList {
-            if (!employeesTable.exists) add("public.employees")
-            if (!employeePhotosTable.exists) add("public.employee_photos")
-            if (!statusHistoryTable.exists) add("public.status_history")
+            if (!employeesTable.exists && !employeesTable.isAuthOrPermissionError) add("public.employees")
+            if (!employeePhotosTable.exists && !employeePhotosTable.isAuthOrPermissionError) add("public.employee_photos")
+            if (!statusHistoryTable.exists && !statusHistoryTable.isAuthOrPermissionError) add("public.status_history")
+        }
+
+    val permissionErrorMessage: String?
+        get() {
+            val blocked = listOf(employeesTable, employeePhotosTable, statusHistoryTable)
+                .firstOrNull { it.isAuthOrPermissionError }
+                ?: return null
+            return "HTTP ${blocked.httpCode} on ${blocked.tableName}: ${blocked.errorMessage.ifBlank { "Check SUPABASE_ANON_KEY and RLS policies/GRANTs" }}"
         }
 
     val isSchemaHealthy: Boolean
@@ -165,7 +178,7 @@ interface SupabaseEmployeeTransport {
 
 object SupabaseSchemaSql {
     val SCRIPT: String = """
-        -- SAB Electroplaters Employee Directory — Supabase PostgreSQL & Storage Schema
+        -- Electroplating SAB Employee Directory — Supabase PostgreSQL & Storage Schema
         -- Run once in Supabase Dashboard -> SQL Editor (idempotent; preserves existing data).
 
         CREATE TABLE IF NOT EXISTS public.employees (
@@ -187,6 +200,22 @@ object SupabaseSchemaSql {
             created_at BIGINT NOT NULL DEFAULT 0,
             updated_at BIGINT NOT NULL DEFAULT 0
         );
+
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS designation TEXT NOT NULL DEFAULT 'Staff';
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS department TEXT NOT NULL DEFAULT 'Electroplating';
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS contact_number TEXT NOT NULL DEFAULT '';
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS joining_date TEXT NOT NULL DEFAULT '';
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS remarks TEXT NOT NULL DEFAULT '';
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ACTIVE';
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS leaving_date TEXT;
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS departure_remarks TEXT;
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS needs_verification BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS photo_url TEXT;
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS photo_storage_path TEXT;
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS photo_hash TEXT;
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS photo_updated_at BIGINT NOT NULL DEFAULT 0;
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS created_at BIGINT NOT NULL DEFAULT 0;
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS updated_at BIGINT NOT NULL DEFAULT 0;
 
         CREATE TABLE IF NOT EXISTS public.employee_photos (
             employee_id TEXT PRIMARY KEY,
@@ -210,63 +239,167 @@ object SupabaseSchemaSql {
         CREATE INDEX IF NOT EXISTS idx_status_history_employee_id
             ON public.status_history (employee_id);
 
+        CREATE TABLE IF NOT EXISTS public.app_owners (
+            user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+            email TEXT NOT NULL DEFAULT '',
+            created_at BIGINT NOT NULL DEFAULT 0
+        );
+
+        ALTER TABLE public.app_owners ENABLE ROW LEVEL SECURITY;
+
+        DROP POLICY IF EXISTS sab_app_owners_self_select ON public.app_owners;
+        CREATE POLICY sab_app_owners_self_select ON public.app_owners
+            FOR SELECT TO authenticated
+            USING (auth.uid() = user_id);
+
+        INSERT INTO public.app_owners (user_id, email, created_at)
+        SELECT id, COALESCE(email, ''), (EXTRACT(EPOCH FROM now()) * 1000)::BIGINT
+        FROM auth.users
+        WHERE NOT EXISTS (SELECT 1 FROM public.app_owners)
+        ORDER BY created_at ASC
+        LIMIT 1
+        ON CONFLICT (user_id) DO NOTHING;
+
+        CREATE OR REPLACE FUNCTION public.is_directory_owner()
+        RETURNS BOOLEAN
+        LANGUAGE sql
+        STABLE
+        SECURITY DEFINER
+        SET search_path = public
+        AS $$
+            SELECT auth.uid() IS NOT NULL
+               AND EXISTS (SELECT 1 FROM public.app_owners WHERE user_id = auth.uid());
+        $$;
+
+        CREATE OR REPLACE FUNCTION public.claim_first_owner()
+        RETURNS BOOLEAN
+        LANGUAGE plpgsql
+        SECURITY DEFINER
+        SET search_path = public
+        AS $$
+        DECLARE
+            uid UUID := auth.uid();
+            uemail TEXT := COALESCE(auth.jwt() ->> 'email', '');
+            owner_count INT;
+        BEGIN
+            IF uid IS NULL THEN
+                RETURN FALSE;
+            END IF;
+
+            IF EXISTS (SELECT 1 FROM public.app_owners WHERE user_id = uid) THEN
+                RETURN TRUE;
+            END IF;
+
+            PERFORM pg_advisory_xact_lock(78421903);
+            SELECT count(*) INTO owner_count FROM public.app_owners;
+            IF owner_count = 0 THEN
+                INSERT INTO public.app_owners (user_id, email, created_at)
+                VALUES (uid, uemail, (EXTRACT(EPOCH FROM now()) * 1000)::BIGINT)
+                ON CONFLICT (user_id) DO NOTHING;
+                RETURN TRUE;
+            END IF;
+
+            RETURN EXISTS (SELECT 1 FROM public.app_owners WHERE user_id = uid);
+        END;
+        $$;
+
+        REVOKE ALL ON FUNCTION public.is_directory_owner() FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION public.is_directory_owner() TO anon, authenticated;
+
+        REVOKE ALL ON FUNCTION public.claim_first_owner() FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION public.claim_first_owner() TO authenticated;
+
+        GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
+        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.employees FROM anon;
+        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.employee_photos FROM anon;
+        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.status_history FROM anon;
+        REVOKE ALL ON TABLE public.app_owners FROM anon;
+
+        GRANT SELECT ON TABLE public.employees TO anon;
+        GRANT SELECT ON TABLE public.employee_photos TO anon;
+        GRANT SELECT ON TABLE public.status_history TO anon;
+
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.employees TO authenticated;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.employee_photos TO authenticated;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.status_history TO authenticated;
+        GRANT SELECT ON TABLE public.app_owners TO authenticated;
+        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+
         ALTER TABLE public.employees ENABLE ROW LEVEL SECURITY;
         ALTER TABLE public.employee_photos ENABLE ROW LEVEL SECURITY;
         ALTER TABLE public.status_history ENABLE ROW LEVEL SECURITY;
 
-        DO $$
-        BEGIN
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'employees' AND policyname = 'sab_employees_anon_all'
-            ) THEN
-                CREATE POLICY sab_employees_anon_all ON public.employees
-                    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
-            END IF;
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'employee_photos' AND policyname = 'sab_employee_photos_anon_all'
-            ) THEN
-                CREATE POLICY sab_employee_photos_anon_all ON public.employee_photos
-                    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
-            END IF;
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'status_history' AND policyname = 'sab_status_history_anon_all'
-            ) THEN
-                CREATE POLICY sab_status_history_anon_all ON public.status_history
-                    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
-            END IF;
-        END $$;
+        DROP POLICY IF EXISTS sab_employees_anon_all ON public.employees;
+        DROP POLICY IF EXISTS sab_employee_photos_anon_all ON public.employee_photos;
+        DROP POLICY IF EXISTS sab_status_history_anon_all ON public.status_history;
+
+        DROP POLICY IF EXISTS sab_employees_public_read ON public.employees;
+        CREATE POLICY sab_employees_public_read ON public.employees
+            FOR SELECT TO anon, authenticated USING (true);
+        DROP POLICY IF EXISTS sab_employees_owner_insert ON public.employees;
+        CREATE POLICY sab_employees_owner_insert ON public.employees
+            FOR INSERT TO authenticated WITH CHECK (public.is_directory_owner());
+        DROP POLICY IF EXISTS sab_employees_owner_update ON public.employees;
+        CREATE POLICY sab_employees_owner_update ON public.employees
+            FOR UPDATE TO authenticated USING (public.is_directory_owner()) WITH CHECK (public.is_directory_owner());
+        DROP POLICY IF EXISTS sab_employees_owner_delete ON public.employees;
+        CREATE POLICY sab_employees_owner_delete ON public.employees
+            FOR DELETE TO authenticated USING (public.is_directory_owner());
+
+        DROP POLICY IF EXISTS sab_employee_photos_public_read ON public.employee_photos;
+        CREATE POLICY sab_employee_photos_public_read ON public.employee_photos
+            FOR SELECT TO anon, authenticated USING (true);
+        DROP POLICY IF EXISTS sab_employee_photos_owner_insert ON public.employee_photos;
+        CREATE POLICY sab_employee_photos_owner_insert ON public.employee_photos
+            FOR INSERT TO authenticated WITH CHECK (public.is_directory_owner());
+        DROP POLICY IF EXISTS sab_employee_photos_owner_update ON public.employee_photos;
+        CREATE POLICY sab_employee_photos_owner_update ON public.employee_photos
+            FOR UPDATE TO authenticated USING (public.is_directory_owner()) WITH CHECK (public.is_directory_owner());
+        DROP POLICY IF EXISTS sab_employee_photos_owner_delete ON public.employee_photos;
+        CREATE POLICY sab_employee_photos_owner_delete ON public.employee_photos
+            FOR DELETE TO authenticated USING (public.is_directory_owner());
+
+        DROP POLICY IF EXISTS sab_status_history_public_read ON public.status_history;
+        CREATE POLICY sab_status_history_public_read ON public.status_history
+            FOR SELECT TO anon, authenticated USING (true);
+        DROP POLICY IF EXISTS sab_status_history_owner_insert ON public.status_history;
+        CREATE POLICY sab_status_history_owner_insert ON public.status_history
+            FOR INSERT TO authenticated WITH CHECK (public.is_directory_owner());
+        DROP POLICY IF EXISTS sab_status_history_owner_update ON public.status_history;
+        CREATE POLICY sab_status_history_owner_update ON public.status_history
+            FOR UPDATE TO authenticated USING (public.is_directory_owner()) WITH CHECK (public.is_directory_owner());
+        DROP POLICY IF EXISTS sab_status_history_owner_delete ON public.status_history;
+        CREATE POLICY sab_status_history_owner_delete ON public.status_history
+            FOR DELETE TO authenticated USING (public.is_directory_owner());
 
         INSERT INTO storage.buckets (id, name, public)
         VALUES ('employee-photos', 'employee-photos', true)
         ON CONFLICT (id) DO UPDATE SET public = true;
 
-        DO $$
-        BEGIN
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'sab_employee_photos_storage_read'
-            ) THEN
-                CREATE POLICY sab_employee_photos_storage_read ON storage.objects
-                    FOR SELECT TO anon, authenticated USING (bucket_id = 'employee-photos');
-            END IF;
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'sab_employee_photos_storage_insert'
-            ) THEN
-                CREATE POLICY sab_employee_photos_storage_insert ON storage.objects
-                    FOR INSERT TO anon, authenticated WITH CHECK (bucket_id = 'employee-photos');
-            END IF;
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'sab_employee_photos_storage_update'
-            ) THEN
-                CREATE POLICY sab_employee_photos_storage_update ON storage.objects
-                    FOR UPDATE TO anon, authenticated USING (bucket_id = 'employee-photos') WITH CHECK (bucket_id = 'employee-photos');
-            END IF;
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'sab_employee_photos_storage_delete'
-            ) THEN
-                CREATE POLICY sab_employee_photos_storage_delete ON storage.objects
-                    FOR DELETE TO anon, authenticated USING (bucket_id = 'employee-photos');
-            END IF;
-        END $$;
+        DROP POLICY IF EXISTS sab_employee_photos_bucket_read ON storage.buckets;
+        CREATE POLICY sab_employee_photos_bucket_read ON storage.buckets
+            FOR SELECT TO anon, authenticated USING (id = 'employee-photos');
+
+        DROP POLICY IF EXISTS sab_employee_photos_storage_read ON storage.objects;
+        CREATE POLICY sab_employee_photos_storage_read ON storage.objects
+            FOR SELECT TO anon, authenticated USING (bucket_id = 'employee-photos');
+
+        DROP POLICY IF EXISTS sab_employee_photos_storage_insert ON storage.objects;
+        CREATE POLICY sab_employee_photos_storage_insert ON storage.objects
+            FOR INSERT TO authenticated WITH CHECK (bucket_id = 'employee-photos' AND public.is_directory_owner());
+
+        DROP POLICY IF EXISTS sab_employee_photos_storage_update ON storage.objects;
+        CREATE POLICY sab_employee_photos_storage_update ON storage.objects
+            FOR UPDATE TO authenticated
+            USING (bucket_id = 'employee-photos' AND public.is_directory_owner())
+            WITH CHECK (bucket_id = 'employee-photos' AND public.is_directory_owner());
+
+        DROP POLICY IF EXISTS sab_employee_photos_storage_delete ON storage.objects;
+        CREATE POLICY sab_employee_photos_storage_delete ON storage.objects
+            FOR DELETE TO authenticated USING (bucket_id = 'employee-photos' AND public.is_directory_owner());
+
+        NOTIFY pgrst, 'reload schema';
     """.trimIndent()
 }
 
@@ -397,10 +530,7 @@ object SupabaseEmployeeMapper {
         }.getOrDefault("" to jsonText.take(180))
     }
 
-    private fun qNullable(value: String?): String =
-        if (value == null) "null" else q(value)
-
-    private fun q(value: String): String = buildString(value.length + 2) {
+    internal fun jsonQuote(value: String): String = buildString(value.length + 2) {
         append('"')
         for (ch in value) {
             when (ch) {
@@ -419,6 +549,11 @@ object SupabaseEmployeeMapper {
         append('"')
     }
 
+    private fun qNullable(value: String?): String =
+        if (value == null) "null" else jsonQuote(value)
+
+    private fun q(value: String): String = jsonQuote(value)
+
     private fun str(map: Map<String, Any?>, key: String): String = map[key] as? String ?: ""
     private fun nullableStr(map: Map<String, Any?>, key: String): String? =
         (map[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -427,7 +562,7 @@ object SupabaseEmployeeMapper {
     private fun longVal(map: Map<String, Any?>, key: String): Long = (map[key] as? Number)?.toLong() ?: 0L
 }
 
-private class SimpleJsonReader(private val text: String) {
+internal class SimpleJsonReader(private val text: String) {
     private var idx = 0
 
     private fun skipWs() {
@@ -558,7 +693,8 @@ private class SimpleJsonReader(private val text: String) {
 }
 
 class HttpUrlConnectionSupabaseEmployeeClient(
-    private val photoClient: HttpUrlConnectionSupabaseClient = HttpUrlConnectionSupabaseClient()
+    private val accessTokenProvider: () -> String? = { null },
+    private val photoClient: HttpUrlConnectionSupabaseClient = HttpUrlConnectionSupabaseClient(accessTokenProvider)
 ) : SupabaseEmployeeTransport {
 
     companion object {
@@ -574,24 +710,24 @@ class HttpUrlConnectionSupabaseEmployeeClient(
         val empProbe = probeTable("employees")
         val photosProbe = probeTable("employee_photos")
         val historyProbe = probeTable("status_history")
-        val storageObjects = runCatching {
-            photoClient.listAllStorageObjectsAcrossCandidateBuckets().size
-        }.getOrDefault(0)
+        val storageResult = runCatching {
+            photoClient.listAllStorageObjectsAcrossCandidateBuckets()
+        }
 
         val configuredRaw = SupabaseConfig.bucket
-        val mismatch = configuredRaw.isNotBlank() &&
-            !configuredRaw.equals(SupabaseConfig.DEFAULT_PHOTO_BUCKET, ignoreCase = true)
 
         SupabaseDatabaseHealth(
             isConfigured = true,
             baseUrl = SupabaseConfig.baseUrl,
             targetBucket = SupabaseConfig.effectiveBucket,
             configuredBucketRaw = configuredRaw,
-            bucketMismatchDetected = mismatch,
+            bucketMismatchDetected = false,
             employeesTable = empProbe,
             employeePhotosTable = photosProbe,
             statusHistoryTable = historyProbe,
-            storageObjectsFound = storageObjects
+            storageObjectsFound = storageResult.getOrDefault(emptyList()).size,
+            storageAccessible = storageResult.isSuccess,
+            storageError = storageResult.exceptionOrNull()?.message
         )
     }
 
@@ -619,10 +755,9 @@ class HttpUrlConnectionSupabaseEmployeeClient(
             } else {
                 val errBody = readErrorBody(conn)
                 val (errCode, errMsg) = SupabaseEmployeeMapper.parsePostgrestError(errBody)
-                val isMissing = code == 404 || errCode.equals("PGRST205", ignoreCase = true)
                 SupabaseTableProbe(
                     tableName = tableName,
-                    exists = !isMissing && code in 200..299,
+                    exists = false,
                     rowCountSampled = 0,
                     httpCode = code,
                     errorCode = errCode.ifBlank { if (code == 404) "PGRST205" else "HTTP_$code" },
@@ -795,7 +930,9 @@ class HttpUrlConnectionSupabaseEmployeeClient(
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             setRequestProperty("apikey", SupabaseConfig.anonKey)
-            setRequestProperty("Authorization", "Bearer ${SupabaseConfig.anonKey}")
+            SupabaseConfig.resolveAuthorizationHeader(accessTokenProvider())?.let { auth ->
+                setRequestProperty("Authorization", auth)
+            }
         }
     }
 

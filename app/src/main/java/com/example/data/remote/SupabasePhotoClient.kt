@@ -1,7 +1,5 @@
 package com.example.data.remote
 
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -29,31 +27,41 @@ interface SupabasePhotoTransport {
 object SupabasePayloadMapper {
 
     fun toUpsertJson(record: RemotePhotoRecord): String {
-        return JSONObject().apply {
-            put("employee_id", record.employeeId)
-            put("photo_url", record.photoUrl)
-            put("storage_path", record.storagePath)
-            put("photo_hash", record.photoHash)
-            put("updated_at", record.updatedAt)
-        }.toString()
+        val q = SupabaseEmployeeMapper::jsonQuote
+        return buildString {
+            append('{')
+            append("\"employee_id\":${q(record.employeeId)},")
+            append("\"photo_url\":${q(record.photoUrl)},")
+            append("\"storage_path\":${q(record.storagePath)},")
+            append("\"photo_hash\":${q(record.photoHash)},")
+            append("\"updated_at\":${record.updatedAt}")
+            append('}')
+        }
+    }
+
+    fun toStorageListRequestJson(prefix: String, limit: Int, offset: Int): String {
+        val q = SupabaseEmployeeMapper::jsonQuote
+        return "{\"prefix\":${q(prefix)},\"limit\":$limit,\"offset\":$offset}"
     }
 
     fun parseEmployeePhotosArray(jsonText: String): List<RemotePhotoRecord> {
         val trimmed = jsonText.trim()
         if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
-        val array = JSONArray(trimmed)
+        @Suppress("UNCHECKED_CAST")
+        val array = SimpleJsonReader(trimmed).parseValue() as? List<Any?> ?: return emptyList()
         val result = mutableListOf<RemotePhotoRecord>()
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val empId = obj.optString("employee_id").trim()
+        for (entry in array) {
+            @Suppress("UNCHECKED_CAST")
+            val obj = entry as? Map<String, Any?> ?: continue
+            val empId = (obj["employee_id"] as? String).orEmpty().trim()
             if (empId.isBlank()) continue
             result.add(
                 RemotePhotoRecord(
                     employeeId = empId,
-                    photoUrl = obj.optString("photo_url").trim(),
-                    storagePath = obj.optString("storage_path").trim(),
-                    photoHash = obj.optString("photo_hash").trim(),
-                    updatedAt = obj.optLong("updated_at", 0L)
+                    photoUrl = (obj["photo_url"] as? String).orEmpty().trim(),
+                    storagePath = (obj["storage_path"] as? String).orEmpty().trim(),
+                    photoHash = (obj["photo_hash"] as? String).orEmpty().trim(),
+                    updatedAt = (obj["updated_at"] as? Number)?.toLong() ?: 0L
                 )
             )
         }
@@ -61,7 +69,7 @@ object SupabasePayloadMapper {
     }
 
     /**
-     * Fallback parser for Supabase Storage list responses when PostgREST table is unavailable.
+     * Parser for Supabase Storage object list responses.
      * Supports both root objects ("237.jpg", "4849.png") and nested folders ("employees/237/<hash>.jpg").
      */
     fun parseStorageListObjectNames(
@@ -71,14 +79,16 @@ object SupabasePayloadMapper {
     ): List<RemotePhotoRecord> {
         val trimmed = jsonText.trim()
         if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
-        val array = JSONArray(trimmed)
+        @Suppress("UNCHECKED_CAST")
+        val array = SimpleJsonReader(trimmed).parseValue() as? List<Any?> ?: return emptyList()
         val records = mutableListOf<RemotePhotoRecord>()
         val cleanPrefix = prefix.trim('/')
 
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val name = obj.optString("name").trim()
-            if (name.isBlank() || name == ".emptyFolderPlaceholder" || obj.isNull("id")) continue
+        for (entry in array) {
+            @Suppress("UNCHECKED_CAST")
+            val obj = entry as? Map<String, Any?> ?: continue
+            val name = (obj["name"] as? String).orEmpty().trim()
+            if (name.isBlank() || name == ".emptyFolderPlaceholder" || obj["id"] == null) continue
             val ext = name.substringAfterLast('.', "").lowercase()
             if (ext !in setOf("jpg", "jpeg", "png", "webp", "heic", "heif")) continue
             val fullPath = if (cleanPrefix.isEmpty()) name else "$cleanPrefix/$name"
@@ -95,6 +105,30 @@ object SupabasePayloadMapper {
             )
         }
         return records
+    }
+
+    internal fun extractSubfolderNames(jsonText: String): List<String> {
+        val trimmed = jsonText.trim()
+        if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
+        @Suppress("UNCHECKED_CAST")
+        val array = SimpleJsonReader(trimmed).parseValue() as? List<Any?> ?: return emptyList()
+        val folders = mutableListOf<String>()
+        for (entry in array) {
+            @Suppress("UNCHECKED_CAST")
+            val obj = entry as? Map<String, Any?> ?: continue
+            val name = (obj["name"] as? String).orEmpty().trim()
+            if (name.isNotBlank() && obj["id"] == null) {
+                folders.add(name)
+            }
+        }
+        return folders
+    }
+
+    internal fun rawObjectArrayCount(jsonText: String): Int {
+        val trimmed = jsonText.trim()
+        if (trimmed.isEmpty() || trimmed == "[]") return 0
+        @Suppress("UNCHECKED_CAST")
+        return (SimpleJsonReader(trimmed).parseValue() as? List<Any?>)?.size ?: 0
     }
 
     fun extractEmployeeIdFromStoragePath(storagePath: String): String? {
@@ -121,12 +155,17 @@ object SupabasePayloadMapper {
     }
 }
 
-class HttpUrlConnectionSupabaseClient : SupabasePhotoTransport {
+class HttpUrlConnectionSupabaseClient(
+    private val accessTokenProvider: () -> String? = { null }
+) : SupabasePhotoTransport {
 
     companion object {
         private const val CONNECT_TIMEOUT_MS = 12_000
-        private const val READ_TIMEOUT_MS = 20_000
+        private const val READ_TIMEOUT_MS = 25_000
         private const val MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
+        private const val LIST_PAGE_LIMIT = 1000
+        private const val MAX_FOLDER_DEPTH = 3
+        private const val MAX_FOLDERS_SCANNED = 300
     }
 
     override fun isConfigured(): Boolean = SupabaseConfig.isConfigured
@@ -193,11 +232,9 @@ class HttpUrlConnectionSupabaseClient : SupabasePhotoTransport {
                 out.flush()
             }
             val code = conn.responseCode
-            // If optional employee_photos table hasn't been created yet (404), keep Storage upload valid
-            if (code == 404) return@runCatching
             if (code !in 200..299) {
                 val errBody = readErrorBody(conn)
-                error("Supabase photo reference upsert failed (HTTP $code): $errBody")
+                error("Supabase employee_photos upsert failed (HTTP $code): $errBody")
             }
         } finally {
             conn.disconnect()
@@ -213,7 +250,7 @@ class HttpUrlConnectionSupabaseClient : SupabasePhotoTransport {
             try {
                 val code = sConn.responseCode
                 if (code !in 200..299 && code != 404 && code != 400) {
-                    error("Storage delete failed (HTTP $code)")
+                    error("Storage delete failed (HTTP $code): ${readErrorBody(sConn)}")
                 }
             } finally {
                 sConn.disconnect()
@@ -225,7 +262,7 @@ class HttpUrlConnectionSupabaseClient : SupabasePhotoTransport {
         try {
             val code = dConn.responseCode
             if (code !in 200..299 && code != 404) {
-                error("Reference delete failed (HTTP $code)")
+                error("Photo reference delete failed (HTTP $code): ${readErrorBody(dConn)}")
             }
         } finally {
             dConn.disconnect()
@@ -238,90 +275,101 @@ class HttpUrlConnectionSupabaseClient : SupabasePhotoTransport {
         val conn = openConnection(endpoint, "GET").apply {
             setRequestProperty("Accept", "application/json")
         }
+        var tableMissing = false
         try {
             val code = conn.responseCode
             if (code in 200..299) {
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                return@runCatching SupabasePayloadMapper.parseEmployeePhotosArray(body)
-            }
-            if (code != 404) {
+                val rows = SupabasePayloadMapper.parseEmployeePhotosArray(body)
+                if (rows.isNotEmpty()) {
+                    return@runCatching rows
+                }
+            } else if (code == 404) {
+                tableMissing = true
+            } else {
                 error("Supabase photo query failed (HTTP $code): ${readErrorBody(conn)}")
             }
         } finally {
             conn.disconnect()
         }
 
-        // Fallback: list bucket folders & root files if employee_photos table does not exist
-        listAllStorageObjectsAcrossCandidateBuckets()
+        // If employee_photos table is missing or empty, inspect storage objects directly
+        val storagePhotos = listAllStorageObjectsAcrossCandidateBuckets()
+        if (tableMissing && storagePhotos.isEmpty()) {
+            error("Table public.employee_photos not found (PGRST205) and no storage photos found.")
+        }
+        storagePhotos
     }
 
     fun listAllStorageObjectsAcrossCandidateBuckets(): List<RemotePhotoRecord> {
-        val seenIds = mutableSetOf<String>()
-        val results = mutableListOf<RemotePhotoRecord>()
+        val byEmpId = linkedMapOf<String, RemotePhotoRecord>()
+        var anyBucketSucceeded = false
+        var firstFailure: Throwable? = null
+
         for (bucketName in SupabaseConfig.candidateBuckets) {
-            val objects = listBucketObjectsForBucket(bucketName)
-            objects.forEach { rec ->
-                if (seenIds.add(rec.employeeId.lowercase())) {
-                    results.add(rec)
+            val attempt = runCatching { listBucketObjectsForBucket(bucketName) }
+            if (attempt.isSuccess) {
+                anyBucketSucceeded = true
+                val objects = attempt.getOrThrow()
+                objects.forEach { rec ->
+                    val key = rec.employeeId.lowercase()
+                    val existing = byEmpId[key]
+                    // Prefer hashed canonical upload paths over root filenames if both exist
+                    if (existing == null || (rec.photoHash.isNotBlank() && existing.photoHash.isBlank())) {
+                        byEmpId[key] = rec
+                    }
                 }
-            }
-            if (results.isNotEmpty() && bucketName == SupabaseConfig.DEFAULT_PHOTO_BUCKET) {
-                break
+                if (byEmpId.isNotEmpty() && bucketName == SupabaseConfig.DEFAULT_PHOTO_BUCKET) {
+                    break
+                }
+            } else if (firstFailure == null) {
+                firstFailure = attempt.exceptionOrNull()
             }
         }
-        return results
+
+        if (!anyBucketSucceeded && firstFailure != null) {
+            throw firstFailure
+        }
+        return byEmpId.values.toList()
     }
 
     private fun listBucketObjectsForBucket(bucketName: String): List<RemotePhotoRecord> {
         val results = mutableListOf<RemotePhotoRecord>()
         val foldersEndpoint = "${SupabaseConfig.baseUrl}/storage/v1/object/list/$bucketName"
+        val queue = ArrayDeque<Pair<String, Int>>()
+        val visited = mutableSetOf<String>()
+        queue.addLast("" to 0)
 
-        // 1. Scan root of bucket (e.g. "237.jpg", "4849.png")
-        val rootJson = listFolderRaw(foldersEndpoint, "")
-        val rootArray = runCatching { JSONArray(rootJson) }.getOrNull() ?: return emptyList()
-        results.addAll(
-            SupabasePayloadMapper.parseStorageListObjectNames(rootJson, "") { path ->
-                SupabaseConfig.buildPublicObjectUrl(path, bucketName)
-            }
-        )
+        while (queue.isNotEmpty() && visited.size < MAX_FOLDERS_SCANNED) {
+            val (prefix, depth) = queue.removeFirst()
+            if (!visited.add(prefix)) continue
 
-        // 2. Scan top-level folders (e.g. "employees/<id>/<hash>.jpg" or custom folders)
-        for (i in 0 until rootArray.length()) {
-            val itemObj = rootArray.optJSONObject(i) ?: continue
-            val folderName = itemObj.optString("name").trim()
-            if (folderName.isBlank() || !itemObj.isNull("id")) continue
-            val subJson = listFolderRaw(foldersEndpoint, folderName)
-            val subArray = runCatching { JSONArray(subJson) }.getOrNull() ?: continue
-            results.addAll(
-                SupabasePayloadMapper.parseStorageListObjectNames(subJson, folderName) { path ->
-                    SupabaseConfig.buildPublicObjectUrl(path, bucketName)
-                }
-            )
-            // If folderName == "employees", also scan one level deeper ("employees/237/abc.jpg")
-            if (folderName.equals("employees", ignoreCase = true)) {
-                for (j in 0 until subArray.length()) {
-                    val empFolderObj = subArray.optJSONObject(j) ?: continue
-                    val empFolder = empFolderObj.optString("name").trim()
-                    if (empFolder.isBlank() || !empFolderObj.isNull("id")) continue
-                    val nestedPrefix = "$folderName/$empFolder"
-                    val nestedJson = listFolderRaw(foldersEndpoint, nestedPrefix)
-                    results.addAll(
-                        SupabasePayloadMapper.parseStorageListObjectNames(nestedJson, nestedPrefix) { path ->
-                            SupabaseConfig.buildPublicObjectUrl(path, bucketName)
+            var offset = 0
+            while (true) {
+                val pageJson = listFolderRaw(foldersEndpoint, prefix, LIST_PAGE_LIMIT, offset)
+                results.addAll(
+                    SupabasePayloadMapper.parseStorageListObjectNames(pageJson, prefix) { path ->
+                        SupabaseConfig.buildPublicObjectUrl(path, bucketName)
+                    }
+                )
+                if (depth < MAX_FOLDER_DEPTH) {
+                    SupabasePayloadMapper.extractSubfolderNames(pageJson).forEach { folderName ->
+                        val nextPrefix = if (prefix.isEmpty()) folderName else "$prefix/$folderName"
+                        if (nextPrefix !in visited) {
+                            queue.addLast(nextPrefix to (depth + 1))
                         }
-                    )
+                    }
                 }
+                val itemCount = SupabasePayloadMapper.rawObjectArrayCount(pageJson)
+                if (itemCount < LIST_PAGE_LIMIT) break
+                offset += LIST_PAGE_LIMIT
             }
         }
         return results
     }
 
-    private fun listFolderRaw(endpoint: String, prefix: String): String {
-        val bodyBytes = JSONObject().apply {
-            put("prefix", prefix)
-            put("limit", 1000)
-            put("offset", 0)
-        }.toString().toByteArray(Charsets.UTF_8)
+    private fun listFolderRaw(endpoint: String, prefix: String, limit: Int, offset: Int): String {
+        val bodyBytes = SupabasePayloadMapper.toStorageListRequestJson(prefix, limit, offset).toByteArray(Charsets.UTF_8)
         val conn = openConnection(endpoint, "POST").apply {
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
@@ -329,10 +377,12 @@ class HttpUrlConnectionSupabaseClient : SupabasePhotoTransport {
         }
         return try {
             conn.outputStream.use { it.write(bodyBytes) }
-            if (conn.responseCode in 200..299) {
+            val code = conn.responseCode
+            if (code in 200..299) {
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             } else {
-                "[]"
+                val err = readErrorBody(conn)
+                error("Storage bucket list failed (HTTP $code): ${err.ifBlank { "Check bucket existence & RLS SELECT policy on storage.objects" }}")
             }
         } finally {
             conn.disconnect()
@@ -341,28 +391,47 @@ class HttpUrlConnectionSupabaseClient : SupabasePhotoTransport {
 
     override fun downloadPhotoBytes(storagePath: String?, photoUrl: String?): Result<ByteArray> = runCatching {
         requireConfigured()
-        val targetUrl = when {
-            !storagePath.isNullOrBlank() -> {
+        val candidates = buildList {
+            if (!storagePath.isNullOrBlank()) {
                 val encoded = encodeStoragePath(storagePath)
-                "${SupabaseConfig.baseUrl}/storage/v1/object/${SupabaseConfig.effectiveBucket}/$encoded"
+                add("${SupabaseConfig.baseUrl}/storage/v1/object/${SupabaseConfig.effectiveBucket}/$encoded")
             }
-            !photoUrl.isNullOrBlank() && photoUrl.startsWith("https://") -> photoUrl
-            else -> error("No valid HTTPS photo URL or storage path available.")
+            if (!photoUrl.isNullOrBlank() && photoUrl.startsWith("https://")) {
+                add(photoUrl)
+            }
+        }.distinct()
+
+        if (candidates.isEmpty()) {
+            error("No valid HTTPS photo URL or storage path available.")
         }
 
+        var lastError: Throwable? = null
+        for (targetUrl in candidates) {
+            val attempt = runCatching { downloadSingleUrl(targetUrl) }
+            if (attempt.isSuccess) {
+                return@runCatching attempt.getOrThrow()
+            }
+            lastError = attempt.exceptionOrNull()
+        }
+        throw lastError ?: IllegalStateException("Photo download failed")
+    }
+
+    private fun downloadSingleUrl(targetUrl: String): ByteArray {
         val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             if (targetUrl.startsWith(SupabaseConfig.baseUrl)) {
                 setRequestProperty("apikey", SupabaseConfig.anonKey)
-                setRequestProperty("Authorization", "Bearer ${SupabaseConfig.anonKey}")
+                SupabaseConfig.resolveAuthorizationHeader(accessTokenProvider())?.let { auth ->
+                    setRequestProperty("Authorization", auth)
+                }
             }
         }
-        try {
+        return try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                error("Photo download failed (HTTP $code)")
+                error("Photo download failed (HTTP $code): ${readErrorBody(conn)}")
             }
             readBoundedBytes(conn.inputStream, MAX_DOWNLOAD_BYTES)
         } finally {
@@ -380,7 +449,9 @@ class HttpUrlConnectionSupabaseClient : SupabasePhotoTransport {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             setRequestProperty("apikey", SupabaseConfig.anonKey)
-            setRequestProperty("Authorization", "Bearer ${SupabaseConfig.anonKey}")
+            SupabaseConfig.resolveAuthorizationHeader(accessTokenProvider())?.let { auth ->
+                setRequestProperty("Authorization", auth)
+            }
         }
     }
 
@@ -417,7 +488,8 @@ class HttpUrlConnectionSupabaseClient : SupabasePhotoTransport {
 
     private fun requireConfigured() {
         check(SupabaseConfig.isConfigured) {
-            "Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in Secrets."
+            SupabaseConfig.configurationDiagnostic()
+                ?: "Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in Secrets."
         }
     }
 }

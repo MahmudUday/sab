@@ -44,6 +44,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -72,6 +76,7 @@ import com.example.ui.components.BulkPhotoSourceChooserDialog
 import com.example.ui.components.CloudDirectorySyncDialog
 import com.example.ui.components.EmployeeFormDialog
 import com.example.ui.components.ImportPreviewDialog
+import com.example.ui.components.OwnerSignInDialog
 import com.example.ui.components.PasteRosterDialog
 import com.example.ui.components.VerifiedRosterSyncDialog
 import com.example.ui.screens.DashboardScreen
@@ -119,7 +124,10 @@ fun SabAppRoot(
     val bulkPhotoState by viewModel.bulkPhotoImportState.collectAsStateWithLifecycle()
     val verifiedSyncReport by viewModel.verifiedSyncReport.collectAsStateWithLifecycle()
     val cloudSyncReport by viewModel.cloudSyncReport.collectAsStateWithLifecycle()
+    val cloudSyncProgress by viewModel.cloudSyncProgress.collectAsStateWithLifecycle()
+    val ownerAuthState by viewModel.ownerAuthUiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showEmployeeForm by remember { mutableStateOf(false) }
@@ -129,6 +137,18 @@ fun SabAppRoot(
     var showBulkPhotoSourceChooser by remember { mutableStateOf(false) }
     var showVerifiedSyncReportDialog by remember { mutableStateOf(false) }
     var showCloudDirectorySyncDialog by remember { mutableStateOf(false) }
+    var showOwnerSignInDialog by remember { mutableStateOf(false) }
+    var ownerSignInPromptReason by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                viewModel.syncDirectoryOnForegroundIfStale()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val dateStamp = remember {
         SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
@@ -215,6 +235,14 @@ fun SabAppRoot(
                             launchSingleTop = true
                         }
                     }
+                }
+                is UiFeedbackEvent.RequestOwnerSignIn -> {
+                    ownerSignInPromptReason = event.reason
+                    showOwnerSignInDialog = true
+                }
+                is UiFeedbackEvent.OwnerSignedIn -> {
+                    showOwnerSignInDialog = false
+                    ownerSignInPromptReason = null
                 }
             }
         }
@@ -448,6 +476,9 @@ fun SabAppRoot(
                                 uiState = uiState,
                                 onTitleTap = viewModel::onAppTitleTapped,
                                 onThemeModeChange = viewModel::setThemeMode,
+                                onOpenOwnerSignInClick = { viewModel.requestOwnerSignIn() },
+                                onOwnerSignOutClick = viewModel::signOutOwner,
+                                onUnlockManagementMode = { viewModel.setManagementMode(true) },
                                 onLockManagementMode = { viewModel.setManagementMode(false) },
                                 onBackupReminderDaysChange = viewModel::setBackupReminderDays,
                                 onAddEmployeeClick = ::openAddDialog,
@@ -455,9 +486,7 @@ fun SabAppRoot(
                                 onOpenVerifiedSyncReportClick = { showVerifiedSyncReportDialog = true },
                                 onOpenCloudDirectorySyncClick = {
                                     showCloudDirectorySyncDialog = true
-                                    if (cloudSyncReport == null) {
-                                        viewModel.syncDirectoryWithCloud(showFeedback = false)
-                                    }
+                                    viewModel.syncDirectoryWithCloud(showFeedback = false)
                                 },
                                 onSyncPhotosClick = viewModel::syncPendingPhotosNow,
                                 onRecoverPhotosClick = viewModel::recoverPhotosFromSupabase,
@@ -628,11 +657,30 @@ fun SabAppRoot(
     if (showCloudDirectorySyncDialog) {
         CloudDirectorySyncDialog(
             report = cloudSyncReport,
+            progress = cloudSyncProgress,
             isSyncing = uiState.isDirectoryCloudSyncing,
             pendingEmployeeCount = uiState.pendingEmployeeSyncCount,
             pendingPhotoCount = uiState.pendingPhotoSyncCount,
+            isOwnerSignedIn = uiState.isOwnerSignedIn,
+            onOpenOwnerSignIn = {
+                showCloudDirectorySyncDialog = false
+                viewModel.requestOwnerSignIn("Sign in as the Supabase Owner to upload queued local records and photos.")
+            },
             onSyncNow = { viewModel.syncDirectoryWithCloud(showFeedback = true) },
             onDismiss = { showCloudDirectorySyncDialog = false }
+        )
+    }
+
+    if (showOwnerSignInDialog) {
+        OwnerSignInDialog(
+            authState = ownerAuthState,
+            promptReason = ownerSignInPromptReason,
+            onSignIn = viewModel::signInOwner,
+            onDismiss = {
+                showOwnerSignInDialog = false
+                ownerSignInPromptReason = null
+                viewModel.clearOwnerAuthError()
+            }
         )
     }
 }
