@@ -5,7 +5,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -74,6 +77,7 @@ import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.liquidGlassSurface
+import com.example.ui.theme.SabMonoBadgeStyle
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryUiState
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -105,6 +109,7 @@ fun DirectoryScreen(
     // never fight with async StateFlow filtering or Dispatchers.Default round-trips.
     val searchFieldState = rememberTextFieldState(initialText = uiState.searchQuery)
     val searchInteractionSource = remember { MutableInteractionSource() }
+    val isSearchFocused by searchInteractionSource.collectIsFocusedAsState()
     var handledResetVersion by rememberSaveable { mutableIntStateOf(uiState.searchResetVersion) }
 
     LaunchedEffect(uiState.searchResetVersion) {
@@ -136,26 +141,30 @@ fun DirectoryScreen(
                 .widthIn(max = 720.dp)
         ) {
             BrandHeader(
-                subtitle = "Employee Directory • ${uiState.filteredEmployees.size} of ${uiState.totalCount} shown",
+                subtitle = "Employee Directory • ${uiState.filteredEmployees.size} of ${uiState.totalCount} active roster",
                 isManagementMode = uiState.isManagementMode,
                 onTitleTap = onTitleTap
             )
 
-            // Instant Offline Search Field inside a Liquid Glass container
+            // Instant Offline Search Field inside a crisp Liquid Glass container
             val fieldColors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = sabColors.accent,
+                focusedBorderColor = Color.Transparent,
                 unfocusedBorderColor = Color.Transparent,
                 focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent,
                 cursorColor = sabColors.accentSoft
             )
-            val searchShape = remember { RoundedCornerShape(18.dp) }
+            val searchShape = remember { RoundedCornerShape(16.dp) }
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .liquidGlassSurface(cornerRadius = 18.dp, elevated = true)
+                    .liquidGlassSurface(
+                        cornerRadius = 16.dp,
+                        elevated = true,
+                        accentBorder = if (isSearchFocused) sabColors.accent else null
+                    )
             ) {
                 BasicTextField(
                     state = searchFieldState,
@@ -179,12 +188,19 @@ fun DirectoryScreen(
                             singleLine = true,
                             visualTransformation = VisualTransformation.None,
                             interactionSource = searchInteractionSource,
-                            placeholder = { Text("Search ID, name, phone, designation...") },
+                            placeholder = {
+                                Text(
+                                    text = "Search by ID, name, phone, or role...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.Search,
                                     contentDescription = "Search",
-                                    tint = sabColors.accentSoft
+                                    tint = if (isSearchFocused) sabColors.accentSoft else sabColors.silver,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             },
                             trailingIcon = {
@@ -198,7 +214,8 @@ fun DirectoryScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Clear,
-                                            contentDescription = "Clear search"
+                                            contentDescription = "Clear search",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -217,7 +234,7 @@ fun DirectoryScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 56.dp)
+                        .defaultMinSize(minHeight = 54.dp)
                         .testTag("directory_search_input")
                 )
             }
@@ -230,32 +247,32 @@ fun DirectoryScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "status_all") {
-                    StatusFilterChip(
-                        label = "All (${uiState.totalCount})",
+                    DirectoryFilterChip(
+                        label = "All ${uiState.totalCount}",
                         selected = uiState.selectedStatusFilter == null,
                         onClick = { onStatusFilterChange(null) },
                         testTag = "filter_status_all"
                     )
                 }
                 item(key = "status_active") {
-                    StatusFilterChip(
-                        label = "Active (${uiState.activeCount})",
+                    DirectoryFilterChip(
+                        label = "Active ${uiState.activeCount}",
                         selected = uiState.selectedStatusFilter == EmploymentStatus.ACTIVE,
                         onClick = { onStatusFilterChange(EmploymentStatus.ACTIVE) },
                         testTag = "filter_status_active"
                     )
                 }
                 item(key = "status_resigned") {
-                    StatusFilterChip(
-                        label = "Resigned (${uiState.resignedCount})",
+                    DirectoryFilterChip(
+                        label = "Resigned ${uiState.resignedCount}",
                         selected = uiState.selectedStatusFilter == EmploymentStatus.RESIGNED,
                         onClick = { onStatusFilterChange(EmploymentStatus.RESIGNED) },
                         testTag = "filter_status_resigned"
                     )
                 }
                 item(key = "status_terminated") {
-                    StatusFilterChip(
-                        label = "Terminated (${uiState.terminatedCount})",
+                    DirectoryFilterChip(
+                        label = "Terminated ${uiState.terminatedCount}",
                         selected = uiState.selectedStatusFilter == EmploymentStatus.TERMINATED,
                         onClick = { onStatusFilterChange(EmploymentStatus.TERMINATED) },
                         testTag = "filter_status_terminated"
@@ -271,16 +288,11 @@ fun DirectoryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     item(key = "role_all") {
-                        FilterChip(
+                        DirectoryFilterChip(
+                            label = "All Roles",
                             selected = uiState.selectedDesignationFilter == null,
                             onClick = { onDesignationFilterChange(null) },
-                            label = { Text("All Roles") },
-                            shape = RoundedCornerShape(50),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = sabColors.accentContainer,
-                                selectedLabelColor = sabColors.accentSoft
-                            ),
-                            modifier = Modifier.testTag("filter_designation_all")
+                            testTag = "filter_designation_all"
                         )
                     }
                     items(
@@ -288,18 +300,13 @@ fun DirectoryScreen(
                         key = { "role_$it" }
                     ) { designation ->
                         val isSelected = uiState.selectedDesignationFilter.equals(designation, ignoreCase = true)
-                        FilterChip(
+                        DirectoryFilterChip(
+                            label = designation,
                             selected = isSelected,
                             onClick = {
                                 onDesignationFilterChange(if (isSelected) null else designation)
                             },
-                            label = { Text(designation) },
-                            shape = RoundedCornerShape(50),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = sabColors.accentContainer,
-                                selectedLabelColor = sabColors.accentSoft
-                            ),
-                            modifier = Modifier.testTag("filter_designation_$designation")
+                            testTag = "filter_designation_$designation"
                         )
                     }
                 }
@@ -318,8 +325,8 @@ fun DirectoryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${uiState.filteredEmployees.size} matching result(s)",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${uiState.filteredEmployees.size} MATCHING RESULT(S)",
+                        style = SabMonoBadgeStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(
@@ -332,7 +339,9 @@ fun DirectoryScreen(
                         Icon(
                             imageVector = Icons.Outlined.FilterListOff,
                             contentDescription = "Reset filters",
-                            modifier = Modifier.padding(end = 4.dp)
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .size(16.dp)
                         )
                         Text("Reset")
                     }
@@ -358,7 +367,7 @@ fun DirectoryScreen(
                     top = 8.dp,
                     bottom = if (uiState.isManagementMode || showScrollToTop) 92.dp else 20.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 if (!uiState.isLoading && uiState.filteredEmployees.isEmpty()) {
                     item(key = "empty_directory", contentType = "empty") {
@@ -413,7 +422,7 @@ fun DirectoryScreen(
                         scope.launch { listState.animateScrollToItem(0) }
                     },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = sabColors.accentSoft,
+                    contentColor = sabColors.silver,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.testTag("directory_scroll_top_button")
                 ) {
@@ -430,7 +439,7 @@ fun DirectoryScreen(
                     onClick = onAddEmployeeClick,
                     containerColor = sabColors.accent,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     icon = { Icon(Icons.Outlined.Add, contentDescription = "Add Employee") },
                     text = { Text("Add Employee") },
                     modifier = Modifier.testTag("fab_add_employee")
@@ -441,7 +450,7 @@ fun DirectoryScreen(
 }
 
 @Composable
-private fun StatusFilterChip(
+private fun DirectoryFilterChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -451,9 +460,24 @@ private fun StatusFilterChip(
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(label) },
-        shape = RoundedCornerShape(50),
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium
+            )
+        },
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) {
+                sabColors.accent.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
         colors = FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f),
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             selectedContainerColor = sabColors.accentContainer,
             selectedLabelColor = sabColors.accentSoft
         ),

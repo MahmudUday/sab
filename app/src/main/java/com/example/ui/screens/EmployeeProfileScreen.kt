@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Block
@@ -32,10 +35,8 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -75,6 +76,7 @@ import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.liquidGlassSurface
+import com.example.ui.theme.SabMonoBadgeStyle
 import com.example.ui.theme.SabTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -123,7 +125,7 @@ fun EmployeeProfileScreen(
                     .widthIn(max = 720.dp)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
                     .liquidGlassSurface(
-                        cornerRadius = 20.dp,
+                        cornerRadius = 18.dp,
                         elevated = true,
                         accentBorder = if (isManagementMode) sabColors.accent else null
                     )
@@ -219,25 +221,26 @@ fun EmployeeProfileScreen(
                             EmployeeAvatar(
                                 fullName = employee.fullName,
                                 photoPath = employee.photoPath,
-                                size = 96.dp,
+                                size = 92.dp,
                                 needsVerification = employee.needsVerification
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             Surface(
-                                color = sabColors.accentContainer.copy(alpha = 0.85f),
-                                shape = RoundedCornerShape(50)
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Text(
                                     text = "ID ${employee.employeeId}",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = SabMonoBadgeStyle,
                                     color = sabColors.accentSoft,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             Text(
                                 text = employee.fullName,
@@ -245,7 +248,7 @@ fun EmployeeProfileScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
 
                             Text(
                                 text = employee.designation,
@@ -258,22 +261,22 @@ fun EmployeeProfileScreen(
                             StatusBadge(status = employee.status)
 
                             if (isManagementMode && employee.photoSyncStatus != PhotoSyncStatus.NONE) {
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 val (syncLabel, syncTint) = when (employee.photoSyncStatus) {
-                                    PhotoSyncStatus.SYNCED -> "Photo Synced to Cloud" to sabColors.accentSoft
-                                    PhotoSyncStatus.PENDING_UPLOAD -> "Photo Pending Cloud Sync" to sabColors.verificationAmber
-                                    PhotoSyncStatus.FAILED -> "Photo Sync Retry Queued" to sabColors.statusTerminated
+                                    PhotoSyncStatus.SYNCED -> "PHOTO SYNCED TO CLOUD" to sabColors.accentSoft
+                                    PhotoSyncStatus.PENDING_UPLOAD -> "PHOTO PENDING CLOUD SYNC" to sabColors.verificationAmber
+                                    PhotoSyncStatus.FAILED -> "PHOTO SYNC RETRY QUEUED" to sabColors.statusTerminated
                                     PhotoSyncStatus.NONE -> "" to sabColors.accentSoft
                                 }
                                 Surface(
                                     color = syncTint.copy(alpha = 0.14f),
-                                    shape = RoundedCornerShape(50)
+                                    shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
                                         text = syncLabel,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = SabMonoBadgeStyle,
                                         color = syncTint,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
                             }
@@ -289,7 +292,7 @@ fun EmployeeProfileScreen(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                             )
                                         },
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .testTag("profile_change_photo_button")
@@ -305,7 +308,7 @@ fun EmployeeProfileScreen(
                                     if (employee.photoPath != null) {
                                         OutlinedButton(
                                             onClick = { onRemovePhoto(employee) },
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .testTag("profile_remove_photo_button")
@@ -328,7 +331,7 @@ fun EmployeeProfileScreen(
                         LiquidGlassCard(
                             shape = MaterialTheme.shapes.medium,
                             accentBorderColor = sabColors.verificationAmber,
-                            containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.85f),
+                            containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.8f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -365,7 +368,7 @@ fun EmployeeProfileScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
                             ProfileDetailRow(
                                 icon = Icons.Outlined.Badge,
@@ -412,7 +415,7 @@ fun EmployeeProfileScreen(
                                 } else null
                             )
                             ProfileDetailRow(
-                                icon = Icons.Outlined.Notes,
+                                icon = Icons.AutoMirrored.Outlined.Notes,
                                 label = "Remarks",
                                 value = employee.remarks.ifBlank { "No remarks" }
                             )
@@ -441,14 +444,14 @@ fun EmployeeProfileScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     color = statusTint
                                 )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                                 ProfileDetailRow(
                                     icon = Icons.Outlined.Event,
                                     label = "Leaving Date",
                                     value = employee.leavingDate ?: "Not recorded"
                                 )
                                 ProfileDetailRow(
-                                    icon = Icons.Outlined.Notes,
+                                    icon = Icons.AutoMirrored.Outlined.Notes,
                                     label = "Departure Remarks",
                                     value = employee.departureRemarks ?: "No departure remarks"
                                 )
@@ -486,7 +489,7 @@ fun EmployeeProfileScreen(
 
                                 Button(
                                     onClick = { onEditClick(employee) },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp)
@@ -504,20 +507,20 @@ fun EmployeeProfileScreen(
                                     ) {
                                         OutlinedButton(
                                             onClick = { pendingDepartureStatus = EmploymentStatus.RESIGNED },
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusResigned),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .testTag("profile_mark_resigned_button")
                                         ) {
-                                            Icon(Icons.Outlined.ExitToApp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.AutoMirrored.Outlined.ExitToApp, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("Resigned")
                                         }
                                         OutlinedButton(
                                             onClick = { pendingDepartureStatus = EmploymentStatus.TERMINATED },
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
                                             modifier = Modifier
                                                 .weight(1f)
@@ -532,7 +535,7 @@ fun EmployeeProfileScreen(
                                 } else {
                                     OutlinedButton(
                                         onClick = { showRestoreConfirm = true },
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusActive),
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -547,7 +550,7 @@ fun EmployeeProfileScreen(
 
                                 OutlinedButton(
                                     onClick = { showDeleteConfirm = true },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -625,8 +628,8 @@ private fun ProfileDetailRow(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = sabColors.accentSoft,
-            modifier = Modifier.size(20.dp)
+            tint = sabColors.silver,
+            modifier = Modifier.size(19.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -680,7 +683,7 @@ private fun StatusHistoryCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
             history.forEachIndexed { index, entry ->
                 val transitionLabel = if (entry.previousStatus == null) {
@@ -710,7 +713,7 @@ private fun StatusHistoryCard(
                         )
                         Text(
                             text = formattedTime,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = SabMonoBadgeStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -731,7 +734,7 @@ private fun StatusHistoryCard(
                 }
 
                 if (index < history.lastIndex) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 }
             }
         }

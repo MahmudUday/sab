@@ -1,0 +1,549 @@
+package com.example
+
+import com.example.data.local.EmployeeDao
+import com.example.data.local.InitialEmployeeSeed
+import com.example.data.model.EmployeeEntity
+import com.example.data.model.EmployeeSyncAction
+import com.example.data.model.EmploymentStatus
+import com.example.data.model.PendingEmployeeSyncEntity
+import com.example.data.model.PendingPhotoSyncEntity
+import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.StatusHistoryEntity
+import com.example.data.remote.RemotePhotoRecord
+import com.example.data.remote.SupabaseDatabaseHealth
+import com.example.data.remote.SupabaseEmployeeMapper
+import com.example.data.remote.SupabaseEmployeeRecord
+import com.example.data.remote.SupabaseEmployeeTransport
+import com.example.data.remote.SupabaseHistoryRecord
+import com.example.data.remote.SupabasePhotoTransport
+import com.example.data.remote.SupabaseTableProbe
+import com.example.data.repository.EmployeeCloudSyncEngine
+import com.example.data.repository.VerifiedRosterSyncEngine
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.Locale
+
+class SupabaseEmployeeSyncTest {
+
+    private lateinit var fakeDao: InMemorySyncDao
+    private lateinit var fakeEmployeeTransport: FakeSupabaseEmployeeTransport
+    private lateinit var fakePhotoTransport: FakePhotoRefTransport
+    private var online = true
+
+    @Before
+    fun setUp() {
+        fakeDao = InMemorySyncDao()
+        fakeEmployeeTransport = FakeSupabaseEmployeeTransport()
+        fakePhotoTransport = FakePhotoRefTransport()
+        online = true
+    }
+
+    private fun createEngine(): EmployeeCloudSyncEngine {
+        return EmployeeCloudSyncEngine(
+            employeeDao = fakeDao,
+            transport = fakeEmployeeTransport,
+            photoTransport = fakePhotoTransport,
+            isOnline = { online },
+            localFileExists = { false }
+        )
+    }
+
+    private suspend fun seedAll56VerifiedLocally() {
+        val plan = VerifiedRosterSyncEngine.buildSyncPlan(
+            verifiedRecords = InitialEmployeeSeed.verifiedRecords,
+            existingEmployees = emptyList(),
+            overwriteConflicts = false,
+            nowTimestamp = 1_000L
+        )
+        fakeDao.applyVerifiedRosterSyncAtomic(
+            toInsert = plan.toInsert,
+            toUpdate = plan.toUpdate,
+            historyEntries = plan.historyToInsert
+        )
+    }
+
+    @Test
+    fun mapperPreservesTextPhonesSpecialCharactersAndStatusesRoundTrip() {
+        val sample = listOf(
+            SupabaseEmployeeRecord(
+                employeeId = "237",
+                fullName = "Anower Hossain",
+                designation = "Tech Leader",
+                department = "Electroplating",
+                contactNumber = "01861748157",
+                joiningDate = "2018-05-01",
+                remarks = "Line \"A\" supervisor\nNight shift",
+                status = EmploymentStatus.ACTIVE,
+                photoUrl = "https://biwupcbrgkpvjpjrazly.supabase.co/storage/v1/object/public/employee-photos/237.jpg",
+                photoStoragePath = "237.jpg",
+                photoHash = "abcdef123456",
+                photoUpdatedAt = 5000L,
+                createdAt = 1000L,
+                updatedAt = 6000L
+            ),
+            SupabaseEmployeeRecord(
+                employeeId = "468",
+                fullName = "Md. Parvez",
+                designation = "Junior Operator",
+                contactNumber = "0162152654",
+                joiningDate = "2023-07-10",
+                status = EmploymentStatus.RESIGNED,
+                leavingDate = "2026-01-15",
+                departureRemarks = "Personal",
+                createdAt = 1001L,
+                updatedAt = 7000L
+            )
+        )
+
+        val json = SupabaseEmployeeMapper.toEmployeesUpsertJson(sample)
+        val parsed = SupabaseEmployeeMapper.parseEmployeesArray(json)
+
+        assertEquals(2, parsed.size)
+        assertEquals("01861748157", parsed[0].contactNumber)
+        assertEquals("Line \"A\" supervisor\nNight shift", parsed[0].remarks)
+        assertEquals(EmploymentStatus.RESIGNED, parsed[1].status)
+        assertEquals("0162152654", parsed[1].contactNumber)
+        assertEquals("2026-01-15", parsed[1].leavingDate)
+    }
+
+    @Test
+    fun diagnosesMissingPostgresTablesWithoutLosingLocalPendingQueue() = runBlocking {
+        seedAll56VerifiedLocally()
+        fakeDao.upsertPendingEmployeeSync(
+            PendingEmployeeSyncEntity("237", EmployeeSyncAction.UPSERT, enqueuedAt = 5000L)
+        )
+        fakeEmployeeTransport.employeesTableExists = false
+        fakeEmployeeTransport.employeePhotosTableExists = false
+        fakeEmployeeTransport.statusHistoryTableExists = false
+        fakeEmployeeTransport.bucketPhotos.add(
+            RemotePhotoRecord(
+                employeeId = "237",
+                photoUrl = "https://supabase.test/storage/v1/object/public/employee-photos/237.jpg",
+                storagePath = "237.jpg",
+                photoHash = "",
+                updatedAt = 0L
+            )
+        )
+
+        val report = createEngine().syncWithSupabase(isInitialInstallPull = true)
+
+        assertFalse(report.schemaHealthy)
+        assertEquals(
+            listOf("public.employees", "public.employee_photos", "public.status_history"),
+            report.missingTables
+        )
+        assertEquals(0, report.migratedToCloudCount)
+        assertEquals(1, report.storagePhotosFoundCount)
+        assertEquals(1, report.pendingEmployeeQueueRemaining)
+        assertEquals(56, report.localEmployeesAfter)
+        assertTrue(report.errorMessage?.contains("PGRST205") == true)
+    }
+
+    @Test
+    fun migratesAll56RecordsLinksStoragePhotosByIdAndNeverOverwritesExistingRemoteRecords() = runBlocking {
+        seedAll56VerifiedLocally()
+
+        // Simulate 1 pre-existing valid edited employee already in Supabase (ID 381 Resigned with custom phone)
+        fakeEmployeeTransport.remoteEmployees["381"] = SupabaseEmployeeRecord(
+            employeeId = "381",
+            fullName = "Md.Jahid Hossen",
+            designation = "Sr.Leader",
+            department = "Electroplating",
+            contactNumber = "01999888777",
+            joiningDate = "2019-03-01",
+            status = EmploymentStatus.RESIGNED,
+            leavingDate = "2025-12-31",
+            departureRemarks = "Relocated",
+            createdAt = 100L,
+            updatedAt = 9_999L
+        )
+        // Simulate Storage bucket "employee-photos" containing root & nested photos, plus 1 unmatched file
+        fakeEmployeeTransport.bucketPhotos.addAll(
+            listOf(
+                RemotePhotoRecord(
+                    employeeId = "237",
+                    photoUrl = "https://supabase.test/storage/v1/object/public/employee-photos/237.jpg",
+                    storagePath = "237.jpg",
+                    photoHash = "",
+                    updatedAt = 0L
+                ),
+                RemotePhotoRecord(
+                    employeeId = "4849",
+                    photoUrl = "https://supabase.test/storage/v1/object/public/employee-photos/employees/4849/hash4849.jpg",
+                    storagePath = "employees/4849/hash4849.jpg",
+                    photoHash = "hash4849",
+                    updatedAt = 0L
+                ),
+                RemotePhotoRecord(
+                    employeeId = "99999",
+                    photoUrl = "https://supabase.test/storage/v1/object/public/employee-photos/99999.jpg",
+                    storagePath = "99999.jpg",
+                    photoHash = "",
+                    updatedAt = 0L
+                )
+            )
+        )
+
+        val report = createEngine().syncWithSupabase(isInitialInstallPull = true)
+
+        assertTrue(report.schemaHealthy)
+        assertEquals(1, report.remoteEmployeesBefore)
+        assertEquals(55, report.migratedToCloudCount)
+        assertEquals(56, report.remoteEmployeesAfter)
+        assertEquals(56, fakeEmployeeTransport.remoteEmployees.size)
+        assertEquals(56, fakeDao.getAllEmployeesOnce().size)
+
+        // Verify 381 existing valid remote state was NOT overwritten by bundled seed and instead pulled locally
+        val remote381 = fakeEmployeeTransport.remoteEmployees["381"]!!
+        assertEquals(EmploymentStatus.RESIGNED, remote381.status)
+        assertEquals("01999888777", remote381.contactNumber)
+        val local381 = fakeDao.getEmployeeById("381")!!
+        assertEquals(EmploymentStatus.RESIGNED, local381.status)
+        assertEquals("01999888777", local381.contactNumber)
+        assertEquals("2025-12-31", local381.leavingDate)
+
+        // Verify photos matched by Employee ID linked in both Supabase and Room, without duplicating employees
+        val remote237 = fakeEmployeeTransport.remoteEmployees["237"]!!
+        val remote4849 = fakeEmployeeTransport.remoteEmployees["4849"]!!
+        assertEquals("https://supabase.test/storage/v1/object/public/employee-photos/237.jpg", remote237.photoUrl)
+        assertEquals("https://supabase.test/storage/v1/object/public/employee-photos/employees/4849/hash4849.jpg", remote4849.photoUrl)
+        assertEquals(remote237.photoUrl, fakeDao.getEmployeeById("237")?.remotePhotoUrl)
+        assertEquals(PhotoSyncStatus.SYNCED, fakeDao.getEmployeeById("4849")?.photoSyncStatus)
+        assertNull(fakeEmployeeTransport.remoteEmployees["99999"])
+        assertEquals(listOf("99999 (99999.jpg)"), report.unmatchedPhotoFiles)
+    }
+
+    @Test
+    fun futureAdditionsEditsDeletesAndReinstallRecoveryPreserveSourceOfTruth() = runBlocking {
+        seedAll56VerifiedLocally()
+        createEngine().syncWithSupabase(isInitialInstallPull = true)
+        assertEquals(56, fakeEmployeeTransport.remoteEmployees.size)
+
+        // Owner adds employee 5001, updates 237 contact & joining date, and deletes 1 employee while offline
+        online = false
+        val newEmp = EmployeeEntity(
+            employeeId = "5001",
+            fullName = "Kamrul Islam",
+            designation = "Plating Helper",
+            department = "Electroplating",
+            contactNumber = "01711223344",
+            joiningDate = "2026-02-01",
+            status = EmploymentStatus.ACTIVE,
+            createdAt = 50_000L,
+            updatedAt = 50_000L
+        )
+        fakeDao.addEmployeeWithHistory(
+            newEmp,
+            StatusHistoryEntity(
+                employeeId = "5001",
+                previousStatus = null,
+                newStatus = EmploymentStatus.ACTIVE,
+                effectiveDate = "2026-02-01",
+                remarks = "Added",
+                changedAt = 50_000L
+            )
+        )
+        val emp237Edited = fakeDao.getEmployeeById("237")!!.copy(
+            contactNumber = "01700999888",
+            joiningDate = "2018-06-01",
+            updatedAt = 51_000L
+        )
+        fakeDao.saveEditedEmployeeAtomic("237", emp237Edited, null)
+        fakeDao.deleteEmployeeWithHistory("4974")
+
+        val offlineReport = createEngine().syncWithSupabase(isInitialInstallPull = false)
+        assertTrue(offlineReport.isOffline)
+        assertEquals(3, offlineReport.pendingEmployeeQueueRemaining)
+
+        // Device comes online -> pushes add, edit, and delete cleanly
+        online = true
+        val pushReport = createEngine().syncWithSupabase(isInitialInstallPull = false)
+        assertTrue(pushReport.isFullySynced)
+        assertEquals(0, pushReport.pendingEmployeeQueueRemaining)
+        assertEquals(56, pushReport.remoteEmployeesAfter) // 56 - 1 deleted + 1 added = 56
+        assertNotNull(fakeEmployeeTransport.remoteEmployees["5001"])
+        assertNull(fakeEmployeeTransport.remoteEmployees["4974"])
+        assertEquals("01700999888", fakeEmployeeTransport.remoteEmployees["237"]?.contactNumber)
+
+        // Simulate complete APK reinstall on a blank device (empty Room database)
+        val freshDao = InMemorySyncDao()
+        val freshEngine = EmployeeCloudSyncEngine(
+            employeeDao = freshDao,
+            transport = fakeEmployeeTransport,
+            photoTransport = fakePhotoTransport,
+            isOnline = { true },
+            localFileExists = { false }
+        )
+        val recoveryReport = freshEngine.syncWithSupabase(isInitialInstallPull = true)
+
+        assertEquals(56, recoveryReport.pulledToDeviceCount)
+        assertEquals(56, freshDao.getAllEmployeesOnce().size)
+        assertEquals("Kamrul Islam", freshDao.getEmployeeById("5001")?.fullName)
+        assertEquals("01700999888", freshDao.getEmployeeById("237")?.contactNumber)
+        assertNull(freshDao.getEmployeeById("4974"))
+    }
+
+    private class FakeSupabaseEmployeeTransport : SupabaseEmployeeTransport {
+        val remoteEmployees = linkedMapOf<String, SupabaseEmployeeRecord>()
+        val remoteHistory = mutableListOf<SupabaseHistoryRecord>()
+        val remotePhotoRefs = linkedMapOf<String, RemotePhotoRecord>()
+        val bucketPhotos = mutableListOf<RemotePhotoRecord>()
+
+        var employeesTableExists = true
+        var employeePhotosTableExists = true
+        var statusHistoryTableExists = true
+
+        override fun isConfigured(): Boolean = true
+
+        override fun inspectDatabaseHealth(): Result<SupabaseDatabaseHealth> = Result.success(
+            SupabaseDatabaseHealth(
+                isConfigured = true,
+                baseUrl = "https://supabase.test",
+                targetBucket = "employee-photos",
+                configuredBucketRaw = "employee-photos",
+                bucketMismatchDetected = false,
+                employeesTable = SupabaseTableProbe("employees", employeesTableExists, remoteEmployees.size, if (employeesTableExists) 200 else 404),
+                employeePhotosTable = SupabaseTableProbe("employee_photos", employeePhotosTableExists, remotePhotoRefs.size, if (employeePhotosTableExists) 200 else 404),
+                statusHistoryTable = SupabaseTableProbe("status_history", statusHistoryTableExists, remoteHistory.size, if (statusHistoryTableExists) 200 else 404),
+                storageObjectsFound = bucketPhotos.size
+            )
+        )
+
+        override fun fetchAllEmployees(): Result<List<SupabaseEmployeeRecord>> =
+            Result.success(remoteEmployees.values.toList())
+
+        override fun upsertEmployees(records: List<SupabaseEmployeeRecord>): Result<Unit> {
+            records.forEach { remoteEmployees[it.employeeId] = it }
+            return Result.success(Unit)
+        }
+
+        override fun deleteEmployee(employeeId: String): Result<Unit> {
+            remoteEmployees.remove(employeeId)
+            remotePhotoRefs.remove(employeeId)
+            remoteHistory.removeAll { it.employeeId.equals(employeeId, ignoreCase = true) }
+            return Result.success(Unit)
+        }
+
+        override fun fetchAllStatusHistory(): Result<List<SupabaseHistoryRecord>> =
+            Result.success(remoteHistory.toList())
+
+        override fun upsertStatusHistory(records: List<SupabaseHistoryRecord>): Result<Unit> {
+            val existingKeys = remoteHistory.map { "${it.employeeId.lowercase()}|${it.changedAt}|${it.newStatus.name}" }.toMutableSet()
+            records.forEach { r ->
+                val k = "${r.employeeId.lowercase()}|${r.changedAt}|${r.newStatus.name}"
+                if (existingKeys.add(k)) remoteHistory.add(r)
+            }
+            return Result.success(Unit)
+        }
+
+        override fun upsertPhotoReferencesBatch(records: List<RemotePhotoRecord>): Result<Unit> {
+            records.forEach { remotePhotoRefs[it.employeeId] = it }
+            return Result.success(Unit)
+        }
+
+        override fun listBucketPhotos(): Result<List<RemotePhotoRecord>> =
+            Result.success(bucketPhotos.toList())
+    }
+
+    private class FakePhotoRefTransport : SupabasePhotoTransport {
+        val refs = mutableListOf<RemotePhotoRecord>()
+        override fun isConfigured(): Boolean = true
+        override fun checkStorageObjectExists(objectPath: String) = Result.success(false)
+        override fun uploadPhoto(objectPath: String, jpegBytes: ByteArray) = Result.success("")
+        override fun upsertPhotoReference(record: RemotePhotoRecord) = Result.success(Unit)
+        override fun deletePhotoReference(employeeId: String, storagePath: String?) = Result.success(Unit)
+        override fun fetchRemotePhotoReferences() = Result.success(refs.toList())
+        override fun downloadPhotoBytes(storagePath: String?, photoUrl: String?) = Result.failure<ByteArray>(Exception("unused"))
+    }
+
+    private class InMemorySyncDao : EmployeeDao {
+        private val employees = MutableStateFlow<List<EmployeeEntity>>(emptyList())
+        private val history = MutableStateFlow<List<StatusHistoryEntity>>(emptyList())
+        private val photoQueue = MutableStateFlow<List<PendingPhotoSyncEntity>>(emptyList())
+        private val empQueue = MutableStateFlow<List<PendingEmployeeSyncEntity>>(emptyList())
+
+        override fun getAllEmployees(): Flow<List<EmployeeEntity>> = employees
+        override fun observeEmployeeById(employeeId: String): Flow<EmployeeEntity?> =
+            employees.map { list -> list.firstOrNull { it.employeeId == employeeId } }
+
+        override suspend fun getEmployeeById(employeeId: String): EmployeeEntity? =
+            employees.value.firstOrNull { it.employeeId == employeeId }
+
+        override suspend fun getEmployeeByIdIgnoreCase(employeeId: String): EmployeeEntity? =
+            employees.value.firstOrNull { it.employeeId.equals(employeeId, ignoreCase = true) }
+
+        override suspend fun countByEmployeeId(employeeId: String): Int =
+            employees.value.count { it.employeeId.equals(employeeId, ignoreCase = true) }
+
+        override suspend fun getAllEmployeesOnce(): List<EmployeeEntity> = employees.value
+
+        override suspend fun insertEmployee(employee: EmployeeEntity) {
+            employees.value = employees.value + employee
+        }
+
+        override suspend fun insertEmployeesAbort(employees: List<EmployeeEntity>) {
+            this.employees.value = this.employees.value + employees
+        }
+
+        override suspend fun insertEmployeesIgnoreDuplicates(employees: List<EmployeeEntity>): List<Long> {
+            val keys = this.employees.value.map { it.employeeId.lowercase(Locale.ROOT) }.toMutableSet()
+            val added = mutableListOf<EmployeeEntity>()
+            val out = mutableListOf<Long>()
+            employees.forEachIndexed { idx, emp ->
+                if (keys.add(emp.employeeId.lowercase(Locale.ROOT))) {
+                    added.add(emp)
+                    out.add(idx.toLong())
+                } else out.add(-1L)
+            }
+            this.employees.value = this.employees.value + added
+            return out
+        }
+
+        override suspend fun updateEmployee(employee: EmployeeEntity) {
+            employees.value = employees.value.map { if (it.employeeId == employee.employeeId) employee else it }
+        }
+
+        override suspend fun updateEmployeePhotoMetadataOnly(
+            employeeId: String,
+            photoPath: String?,
+            photoHash: String?,
+            remotePhotoUrl: String?,
+            photoSyncStatus: PhotoSyncStatus,
+            photoUpdatedAt: Long,
+            updatedAt: Long
+        ) {
+            employees.value = employees.value.map {
+                if (it.employeeId == employeeId) {
+                    it.copy(
+                        photoPath = photoPath,
+                        photoHash = photoHash,
+                        remotePhotoUrl = remotePhotoUrl,
+                        photoSyncStatus = photoSyncStatus,
+                        photoUpdatedAt = photoUpdatedAt,
+                        updatedAt = updatedAt
+                    )
+                } else it
+            }
+        }
+
+        override suspend fun updateVerifiedRosterFieldsOnly(
+            employeeId: String,
+            fullName: String,
+            designation: String,
+            contactNumber: String,
+            joiningDate: String,
+            updatedAt: Long
+        ) {
+            employees.value = employees.value.map {
+                if (it.employeeId == employeeId) {
+                    it.copy(
+                        fullName = fullName,
+                        designation = designation,
+                        contactNumber = contactNumber,
+                        joiningDate = joiningDate,
+                        updatedAt = updatedAt
+                    )
+                } else it
+            }
+        }
+
+        override suspend fun deleteEmployeeById(employeeId: String) {
+            employees.value = employees.value.filterNot { it.employeeId == employeeId }
+        }
+
+        override suspend fun deleteAllEmployees() {
+            employees.value = emptyList()
+        }
+
+        override fun observeStatusHistory(employeeId: String): Flow<List<StatusHistoryEntity>> =
+            history.map { list -> list.filter { it.employeeId.equals(employeeId, ignoreCase = true) } }
+
+        override suspend fun getAllStatusHistoryOnce(): List<StatusHistoryEntity> = history.value
+
+        override suspend fun insertStatusHistory(entry: StatusHistoryEntity) {
+            history.value = history.value + entry
+        }
+
+        override suspend fun insertStatusHistoryBatch(entries: List<StatusHistoryEntity>) {
+            history.value = history.value + entries
+        }
+
+        override suspend fun deleteStatusHistoryForEmployee(employeeId: String) {
+            history.value = history.value.filterNot { it.employeeId.equals(employeeId, ignoreCase = true) }
+        }
+
+        override suspend fun deleteAllStatusHistory() {
+            history.value = emptyList()
+        }
+
+        override fun observePendingPhotoSyncs(): Flow<List<PendingPhotoSyncEntity>> = photoQueue
+        override suspend fun getPendingPhotoSyncsOnce(): List<PendingPhotoSyncEntity> = photoQueue.value
+        override suspend fun getPendingPhotoSync(employeeId: String): PendingPhotoSyncEntity? =
+            photoQueue.value.firstOrNull { it.employeeId == employeeId }
+
+        override suspend fun upsertPendingPhotoSync(item: PendingPhotoSyncEntity) {
+            photoQueue.value = photoQueue.value.filterNot { it.employeeId == item.employeeId } + item
+        }
+
+        override suspend fun upsertPendingPhotoSyncBatch(items: List<PendingPhotoSyncEntity>) {
+            val keys = items.map { it.employeeId }.toSet()
+            photoQueue.value = photoQueue.value.filterNot { it.employeeId in keys } + items
+        }
+
+        override suspend fun deletePendingPhotoSync(employeeId: String) {
+            photoQueue.value = photoQueue.value.filterNot { it.employeeId == employeeId }
+        }
+
+        override suspend fun deleteAllPendingPhotoSyncs() {
+            photoQueue.value = emptyList()
+        }
+
+        override suspend fun renamePendingSyncEmployeeId(oldId: String, newId: String) {
+            photoQueue.value = photoQueue.value.map { if (it.employeeId == oldId) it.copy(employeeId = newId) else it }
+        }
+
+        override fun observePendingEmployeeSyncs(): Flow<List<PendingEmployeeSyncEntity>> = empQueue
+        override suspend fun getPendingEmployeeSyncsOnce(): List<PendingEmployeeSyncEntity> = empQueue.value
+
+        override suspend fun upsertPendingEmployeeSync(item: PendingEmployeeSyncEntity) {
+            empQueue.value = empQueue.value.filterNot { it.employeeId == item.employeeId } + item
+        }
+
+        override suspend fun upsertPendingEmployeeSyncBatch(items: List<PendingEmployeeSyncEntity>) {
+            val keys = items.map { it.employeeId }.toSet()
+            empQueue.value = empQueue.value.filterNot { it.employeeId in keys } + items
+        }
+
+        override suspend fun deletePendingEmployeeSync(employeeId: String) {
+            empQueue.value = empQueue.value.filterNot { it.employeeId == employeeId }
+        }
+
+        override suspend fun deleteAllPendingEmployeeSyncs() {
+            empQueue.value = emptyList()
+        }
+
+        override suspend fun upsertEmployeesReplace(employees: List<EmployeeEntity>) {
+            val keys = employees.map { it.employeeId }.toSet()
+            this.employees.value = this.employees.value.filterNot { it.employeeId in keys } + employees
+        }
+
+        override suspend fun renameEmployeePrimaryKey(oldId: String, newId: String) {
+            employees.value = employees.value.map { if (it.employeeId == oldId) it.copy(employeeId = newId) else it }
+        }
+
+        override suspend fun renameStatusHistoryEmployeeId(oldId: String, newId: String) {
+            history.value = history.value.map {
+                if (it.employeeId.equals(oldId, ignoreCase = true)) it.copy(employeeId = newId) else it
+            }
+        }
+    }
+}

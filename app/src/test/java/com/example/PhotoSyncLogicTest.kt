@@ -3,6 +3,7 @@ package com.example
 import com.example.data.local.EmployeeDao
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncAction
 import com.example.data.model.PhotoSyncStatus
@@ -387,6 +388,7 @@ class PhotoSyncLogicTest {
         private val employees = MutableStateFlow<List<EmployeeEntity>>(emptyList())
         private val history = MutableStateFlow<List<StatusHistoryEntity>>(emptyList())
         private val syncQueue = MutableStateFlow<List<PendingPhotoSyncEntity>>(emptyList())
+        private val empSyncQueue = MutableStateFlow<List<PendingEmployeeSyncEntity>>(emptyList())
 
         override fun getAllEmployees(): Flow<List<EmployeeEntity>> = employees
 
@@ -547,6 +549,32 @@ class PhotoSyncLogicTest {
             history.value = history.value.map {
                 if (it.employeeId.equals(oldId, ignoreCase = true)) it.copy(employeeId = newId) else it
             }
+        }
+
+        override fun observePendingEmployeeSyncs(): Flow<List<PendingEmployeeSyncEntity>> = empSyncQueue
+
+        override suspend fun getPendingEmployeeSyncsOnce(): List<PendingEmployeeSyncEntity> = empSyncQueue.value
+
+        override suspend fun upsertPendingEmployeeSync(item: PendingEmployeeSyncEntity) {
+            empSyncQueue.value = empSyncQueue.value.filterNot { it.employeeId == item.employeeId } + item
+        }
+
+        override suspend fun upsertPendingEmployeeSyncBatch(items: List<PendingEmployeeSyncEntity>) {
+            val keys = items.map { it.employeeId }.toSet()
+            empSyncQueue.value = empSyncQueue.value.filterNot { it.employeeId in keys } + items
+        }
+
+        override suspend fun deletePendingEmployeeSync(employeeId: String) {
+            empSyncQueue.value = empSyncQueue.value.filterNot { it.employeeId == employeeId }
+        }
+
+        override suspend fun deleteAllPendingEmployeeSyncs() {
+            empSyncQueue.value = emptyList()
+        }
+
+        override suspend fun upsertEmployeesReplace(employees: List<EmployeeEntity>) {
+            val keys = employees.map { it.employeeId }.toSet()
+            this.employees.value = this.employees.value.filterNot { it.employeeId in keys } + employees
         }
     }
 }

@@ -40,6 +40,7 @@ import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
 import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.theme.SabMonoBadgeStyle
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryUiState
 
@@ -73,7 +74,7 @@ fun FormerEmployeesScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (uiState.formerEmployees.isEmpty()) {
                     item(key = "empty_former", contentType = "empty") {
@@ -97,9 +98,9 @@ fun FormerEmployeesScreen(
                             } else null,
                             trailingAction = {
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(11.dp)) {
@@ -109,8 +110,8 @@ fun FormerEmployeesScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "Leaving Date: ${employee.leavingDate ?: "Not recorded"}",
-                                                style = MaterialTheme.typography.labelMedium,
+                                                text = "LEAVING DATE: ${employee.leavingDate ?: "NOT RECORDED"}",
+                                                style = SabMonoBadgeStyle,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -126,7 +127,7 @@ fun FormerEmployeesScreen(
                                             Spacer(modifier = Modifier.height(8.dp))
                                             OutlinedButton(
                                                 onClick = { employeeToRestore = employee },
-                                                shape = RoundedCornerShape(12.dp),
+                                                shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .defaultMinSize(minHeight = 48.dp)

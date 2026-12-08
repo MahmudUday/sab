@@ -21,14 +21,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +69,7 @@ import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.ui.components.BulkPhotoImportDialog
 import com.example.ui.components.BulkPhotoSourceChooserDialog
+import com.example.ui.components.CloudDirectorySyncDialog
 import com.example.ui.components.EmployeeFormDialog
 import com.example.ui.components.ImportPreviewDialog
 import com.example.ui.components.PasteRosterDialog
@@ -100,8 +102,8 @@ private data class TopLevelDestination(
 )
 
 private val topLevelDestinations = listOf(
-    TopLevelDestination(ROUTE_DASHBOARD, "Dashboard", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
-    TopLevelDestination(ROUTE_DIRECTORY, "Directory", Icons.Filled.Badge, Icons.Outlined.Badge),
+    TopLevelDestination(ROUTE_DIRECTORY, "Search", Icons.Filled.Search, Icons.Outlined.Search),
+    TopLevelDestination(ROUTE_DASHBOARD, "Overview", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
     TopLevelDestination(ROUTE_FORMER, "Former", Icons.Filled.History, Icons.Outlined.History),
     TopLevelDestination(ROUTE_SETTINGS, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
 )
@@ -116,6 +118,7 @@ fun SabAppRoot(
     val importPreview by viewModel.importPreviewState.collectAsStateWithLifecycle()
     val bulkPhotoState by viewModel.bulkPhotoImportState.collectAsStateWithLifecycle()
     val verifiedSyncReport by viewModel.verifiedSyncReport.collectAsStateWithLifecycle()
+    val cloudSyncReport by viewModel.cloudSyncReport.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -125,6 +128,7 @@ fun SabAppRoot(
     var showPasteRosterDialog by remember { mutableStateOf(false) }
     var showBulkPhotoSourceChooser by remember { mutableStateOf(false) }
     var showVerifiedSyncReportDialog by remember { mutableStateOf(false) }
+    var showCloudDirectorySyncDialog by remember { mutableStateOf(false) }
 
     val dateStamp = remember {
         SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
@@ -294,7 +298,12 @@ fun SabAppRoot(
                                             contentDescription = dest.label
                                         )
                                     },
-                                    label = { Text(dest.label) },
+                                    label = {
+                                        Text(
+                                            text = dest.label,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = sabColors.accentSoft,
                                         selectedTextColor = sabColors.accentSoft,
@@ -316,44 +325,80 @@ fun SabAppRoot(
                     .padding(innerPadding)
             ) {
                 if (isTopLevelRoute && useNavRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
-                        topLevelDestinations.forEach { dest ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
-                                },
-                                label = { Text(dest.label) },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = sabColors.accentSoft,
-                                    selectedTextColor = sabColors.accentSoft,
-                                    indicatorColor = sabColors.accentContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.testTag("rail_tab_${dest.route}")
-                            )
+                    val railBrush = remember(sabColors.glassElevatedTop, sabColors.glassElevatedBottom) {
+                        Brush.verticalGradient(
+                            colors = listOf(sabColors.glassElevatedTop, sabColors.glassElevatedBottom)
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxHeight()) {
+                        NavigationRail(
+                            containerColor = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .background(railBrush)
+                        ) {
+                            topLevelDestinations.forEach { dest ->
+                                val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navigateTopLevel(dest.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = dest.label,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = sabColors.accentSoft,
+                                        selectedTextColor = sabColors.accentSoft,
+                                        indicatorColor = sabColors.accentContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag("rail_tab_${dest.route}")
+                                )
+                            }
                         }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(1.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                        )
                     }
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
                     NavHost(
                         navController = navController,
-                        startDestination = ROUTE_DASHBOARD,
-                        enterTransition = { fadeIn(animationSpec = tween(150)) },
-                        exitTransition = { fadeOut(animationSpec = tween(120)) },
-                        popEnterTransition = { fadeIn(animationSpec = tween(150)) },
-                        popExitTransition = { fadeOut(animationSpec = tween(120)) }
+                        startDestination = ROUTE_DIRECTORY,
+                        enterTransition = { fadeIn(animationSpec = tween(140)) },
+                        exitTransition = { fadeOut(animationSpec = tween(110)) },
+                        popEnterTransition = { fadeIn(animationSpec = tween(140)) },
+                        popExitTransition = { fadeOut(animationSpec = tween(110)) }
                     ) {
+                        composable(ROUTE_DIRECTORY) {
+                            DirectoryScreen(
+                                uiState = uiState,
+                                onTitleTap = viewModel::onAppTitleTapped,
+                                onSearchQueryChange = viewModel::updateSearchQuery,
+                                onStatusFilterChange = viewModel::setStatusFilter,
+                                onDesignationFilterChange = viewModel::setDesignationFilter,
+                                onClearFilters = viewModel::clearAllFilters,
+                                onEmployeeClick = { empId ->
+                                    navController.navigate("profile/${Uri.encode(empId)}")
+                                },
+                                onQuickEditEmployee = ::openEditDialog,
+                                onAddEmployeeClick = ::openAddDialog
+                            )
+                        }
+
                         composable(ROUTE_DASHBOARD) {
                             DashboardScreen(
                                 uiState = uiState,
@@ -373,24 +418,8 @@ fun SabAppRoot(
                                 },
                                 onQuickEditEmployee = ::openEditDialog,
                                 onBackupNowClick = {
-                                    zipExportLauncher.launch("sab_electroplaters_backup_$dateStamp.zip")
+                                    zipExportLauncher.launch("electroplating_sab_backup_$dateStamp.zip")
                                 },
-                                onAddEmployeeClick = ::openAddDialog
-                            )
-                        }
-
-                        composable(ROUTE_DIRECTORY) {
-                            DirectoryScreen(
-                                uiState = uiState,
-                                onTitleTap = viewModel::onAppTitleTapped,
-                                onSearchQueryChange = viewModel::updateSearchQuery,
-                                onStatusFilterChange = viewModel::setStatusFilter,
-                                onDesignationFilterChange = viewModel::setDesignationFilter,
-                                onClearFilters = viewModel::clearAllFilters,
-                                onEmployeeClick = { empId ->
-                                    navController.navigate("profile/${Uri.encode(empId)}")
-                                },
-                                onQuickEditEmployee = ::openEditDialog,
                                 onAddEmployeeClick = ::openAddDialog
                             )
                         }
@@ -424,22 +453,28 @@ fun SabAppRoot(
                                 onAddEmployeeClick = ::openAddDialog,
                                 onBulkImportPhotosClick = { showBulkPhotoSourceChooser = true },
                                 onOpenVerifiedSyncReportClick = { showVerifiedSyncReportDialog = true },
+                                onOpenCloudDirectorySyncClick = {
+                                    showCloudDirectorySyncDialog = true
+                                    if (cloudSyncReport == null) {
+                                        viewModel.syncDirectoryWithCloud(showFeedback = false)
+                                    }
+                                },
                                 onSyncPhotosClick = viewModel::syncPendingPhotosNow,
                                 onRecoverPhotosClick = viewModel::recoverPhotosFromSupabase,
                                 onExportZipClick = {
-                                    zipExportLauncher.launch("sab_electroplaters_backup_$dateStamp.zip")
+                                    zipExportLauncher.launch("electroplating_sab_backup_$dateStamp.zip")
                                 },
                                 onImportZipClick = {
                                     zipImportLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
                                 },
                                 onExportJsonClick = {
-                                    jsonExportLauncher.launch("sab_electroplaters_backup_$dateStamp.json")
+                                    jsonExportLauncher.launch("electroplating_sab_backup_$dateStamp.json")
                                 },
                                 onImportJsonClick = {
                                     jsonImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                                 },
                                 onExportCsvClick = {
-                                    csvExportLauncher.launch("sab_electroplaters_roster_$dateStamp.csv")
+                                    csvExportLauncher.launch("electroplating_sab_roster_$dateStamp.csv")
                                 },
                                 onImportCsvClick = {
                                     csvImportLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
@@ -457,14 +492,14 @@ fun SabAppRoot(
                             enterTransition = {
                                 slideIntoContainer(
                                     towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                                    animationSpec = tween(190)
-                                ) + fadeIn(animationSpec = tween(150))
+                                    animationSpec = tween(180)
+                                ) + fadeIn(animationSpec = tween(140))
                             },
                             popExitTransition = {
                                 slideOutOfContainer(
                                     towards = AnimatedContentTransitionScope.SlideDirection.End,
-                                    animationSpec = tween(170)
-                                ) + fadeOut(animationSpec = tween(140))
+                                    animationSpec = tween(160)
+                                ) + fadeOut(animationSpec = tween(130))
                             }
                         ) { backStackEntry ->
                             val rawId = backStackEntry.arguments?.getString("employeeId").orEmpty()
@@ -587,6 +622,17 @@ fun SabAppRoot(
                 preSyncBackupExportLauncher.launch(suggestedName)
             },
             onDismiss = { showVerifiedSyncReportDialog = false }
+        )
+    }
+
+    if (showCloudDirectorySyncDialog) {
+        CloudDirectorySyncDialog(
+            report = cloudSyncReport,
+            isSyncing = uiState.isDirectoryCloudSyncing,
+            pendingEmployeeCount = uiState.pendingEmployeeSyncCount,
+            pendingPhotoCount = uiState.pendingPhotoSyncCount,
+            onSyncNow = { viewModel.syncDirectoryWithCloud(showFeedback = true) },
+            onDismiss = { showCloudDirectorySyncDialog = false }
         )
     }
 }

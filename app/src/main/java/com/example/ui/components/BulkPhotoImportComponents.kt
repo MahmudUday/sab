@@ -33,9 +33,7 @@ import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +74,7 @@ import com.example.data.repository.DuplicatePhotoItem
 import com.example.data.repository.InvalidPhotoItem
 import com.example.data.repository.MatchedPhotoCandidate
 import com.example.data.repository.UnmatchedPhotoItem
+import com.example.ui.theme.SabMonoBadgeStyle
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.BulkPhotoImportUiState
 
@@ -92,10 +92,8 @@ fun BulkPhotoSourceChooserDialog(
     onDismiss: () -> Unit
 ) {
     val sabColors = SabTheme.colors
-    AlertDialog(
+    SabGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -107,11 +105,12 @@ fun BulkPhotoSourceChooserDialog(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Import Employee Photos",
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         },
-        text = {
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Image filenames are matched automatically with Employee IDs (for example: 237.jpg → ID 237). Supports JPG, JPEG, PNG, WEBP & device HEIC/HEIF.",
@@ -120,7 +119,7 @@ fun BulkPhotoSourceChooserDialog(
                 )
 
                 LiquidGlassCard(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     elevated = true,
                     accentBorderColor = sabColors.accent,
                     onClick = onPickMultipleImages,
@@ -135,8 +134,8 @@ fun BulkPhotoSourceChooserDialog(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(11.dp))
                                 .background(sabColors.accentContainer),
                             contentAlignment = Alignment.Center
                         ) {
@@ -162,7 +161,7 @@ fun BulkPhotoSourceChooserDialog(
                 }
 
                 LiquidGlassCard(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     elevated = true,
                     onClick = onPickFolder,
                     modifier = Modifier
@@ -176,9 +175,9 @@ fun BulkPhotoSourceChooserDialog(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(sabColors.accentContainer.copy(alpha = 0.72f)),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -203,11 +202,12 @@ fun BulkPhotoSourceChooserDialog(
                 }
             }
         },
-        confirmButton = {},
-        dismissButton = {
+        actions = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag("bulk_photo_chooser_cancel")
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("bulk_photo_chooser_cancel")
             ) {
                 Text("Cancel")
             }
@@ -229,17 +229,18 @@ fun BulkPhotoImportDialog(
         BulkPhotoImportUiState.Idle -> Unit
 
         is BulkPhotoImportUiState.Scanning -> {
-            AlertDialog(
+            SabGlassDialog(
                 onDismissRequest = {},
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.extraLarge,
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
                 title = {
                     Text(
                         text = "Scanning Selected Photos",
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 },
-                text = {
+                content = {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -257,8 +258,7 @@ fun BulkPhotoImportDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                },
-                confirmButton = {}
+                }
             )
         }
 
@@ -277,17 +277,18 @@ fun BulkPhotoImportDialog(
                 (state.processed.toFloat() / state.total.toFloat()).coerceIn(0f, 1f)
             } else 0f
 
-            AlertDialog(
+            SabGlassDialog(
                 onDismissRequest = {},
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.extraLarge,
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
                 title = {
                     Text(
                         text = "Importing Employee Photos",
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 },
-                text = {
+                content = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Decoding, resizing & saving photo ${state.processed} of ${state.total}...",
@@ -297,10 +298,10 @@ fun BulkPhotoImportDialog(
                             progress = { fraction },
                             color = sabColors.accent,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            strokeCap = StrokeCap.Round,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .height(6.dp)
                         )
                         Text(
                             text = "Employee records and existing unconfirmed photos remain untouched.",
@@ -308,8 +309,7 @@ fun BulkPhotoImportDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                },
-                confirmButton = {}
+                }
             )
         }
 
@@ -318,10 +318,8 @@ fun BulkPhotoImportDialog(
             val canRetryLocal = res.failedDecodeCount > 0
             val canRetrySync = !canRetryLocal && res.pendingSyncCount > 0
 
-            AlertDialog(
+            SabGlassDialog(
                 onDismissRequest = onDismiss,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.extraLarge,
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -341,11 +339,12 @@ fun BulkPhotoImportDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Photo Import Summary",
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 },
-                text = {
+                content = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SummaryStatLine("Photos Attached", "${res.importedCount}", sabColors.statusActive)
                         if (res.skippedExistingCount > 0) {
@@ -423,7 +422,7 @@ fun BulkPhotoImportDialog(
                                     .fillMaxWidth()
                                     .heightIn(min = 80.dp, max = 210.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f))
                                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                             ) {
                                 LazyColumn(
@@ -441,21 +440,14 @@ fun BulkPhotoImportDialog(
                         }
                     }
                 },
-                confirmButton = {
-                    Button(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("bulk_photo_done_button")
-                    ) {
-                        Text("Done")
-                    }
-                },
-                dismissButton = if (canRetryLocal || canRetrySync) {
-                    {
+                actions = {
+                    if (canRetryLocal || canRetrySync) {
                         OutlinedButton(
                             onClick = onRetryFailed,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.testTag("bulk_photo_retry_button")
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("bulk_photo_retry_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
@@ -472,15 +464,23 @@ fun BulkPhotoImportDialog(
                             )
                         }
                     }
-                } else null
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("bulk_photo_done_button")
+                    ) {
+                        Text("Done")
+                    }
+                }
             )
         }
 
         is BulkPhotoImportUiState.Error -> {
-            AlertDialog(
+            SabGlassDialog(
                 onDismissRequest = onDismiss,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.extraLarge,
+                accentBorderColor = sabColors.statusTerminated,
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -492,21 +492,23 @@ fun BulkPhotoImportDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Photo Import Notice",
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 },
-                text = {
+                content = {
                     Text(
                         text = state.message,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
-                confirmButton = {
+                actions = {
                     Button(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
                         Text("OK")
                     }
@@ -528,7 +530,7 @@ private fun BulkResultItemRow(itemResult: BulkPhotoItemResult) {
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -587,15 +589,14 @@ private fun BulkPhotoPreviewDialog(
 
     val targetImportCount = if (allowOverwriteExisting) preview.matched.size else preview.matchedNewCount
 
-    AlertDialog(
+    SabGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "Bulk Photo Import Preview",
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "${preview.totalSelected} file(s) scanned • No data altered until applied",
@@ -604,7 +605,7 @@ private fun BulkPhotoPreviewDialog(
                 )
             }
         },
-        text = {
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -621,7 +622,7 @@ private fun BulkPhotoPreviewDialog(
                         FilterChip(
                             selected = isSelected,
                             onClick = { selectedTab = tab },
-                            shape = RoundedCornerShape(50),
+                            shape = RoundedCornerShape(10.dp),
                             label = { Text("${tab.label} ($count)") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = tint.copy(alpha = 0.20f),
@@ -637,7 +638,7 @@ private fun BulkPhotoPreviewDialog(
                         .fillMaxWidth()
                         .heightIn(min = 120.dp, max = 250.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f))
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
                 ) {
                     when (selectedTab) {
@@ -756,7 +757,16 @@ private fun BulkPhotoPreviewDialog(
                 }
             }
         },
-        confirmButton = {
+        actions = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("bulk_photo_preview_cancel")
+            ) {
+                Text("Cancel")
+            }
             Button(
                 onClick = onConfirmImport,
                 enabled = targetImportCount > 0,
@@ -772,17 +782,6 @@ private fun BulkPhotoPreviewDialog(
                         "Confirm Overwrite to Apply"
                     }
                 )
-            }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("bulk_photo_preview_cancel")
-            ) {
-                Text("Cancel")
             }
         }
     )
@@ -818,7 +817,7 @@ private fun MatchedPreviewRow(candidate: MatchedPhotoCandidate) {
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -856,11 +855,11 @@ private fun MatchedPreviewRow(candidate: MatchedPhotoCandidate) {
                 } else {
                     sabColors.statusActiveContainer
                 },
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
                     text = if (candidate.hasExistingPhoto) "HAS PHOTO" else "NEW",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = SabMonoBadgeStyle,
                     fontWeight = FontWeight.SemiBold,
                     color = if (candidate.hasExistingPhoto) {
                         sabColors.verificationAmber
@@ -915,7 +914,7 @@ private fun PreviewIssueRow(
     detail: String
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {

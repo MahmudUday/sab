@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,11 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircleOutline
-import androidx.compose.material.icons.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PersonAdd
@@ -57,6 +58,7 @@ import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.theme.SabMonoBadgeStyle
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DesignationStat
 import com.example.ui.viewmodel.DirectoryUiState
@@ -88,7 +90,7 @@ fun DashboardScreen(
         ) {
             item(key = "header", contentType = "header") {
                 BrandHeader(
-                    subtitle = "Workforce Operations • Offline Directory",
+                    subtitle = "Workforce Overview • Offline + Cloud Sync",
                     isManagementMode = uiState.isManagementMode,
                     onTitleTap = onTitleTap
                 )
@@ -112,7 +114,7 @@ fun DashboardScreen(
                         shape = MaterialTheme.shapes.medium,
                         elevated = true,
                         accentBorderColor = sabColors.accent,
-                        containerTint = sabColors.accentContainer.copy(alpha = 0.85f),
+                        containerTint = sabColors.accentContainer.copy(alpha = 0.72f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -127,7 +129,7 @@ fun DashboardScreen(
                                 imageVector = Icons.Outlined.Backup,
                                 contentDescription = "Backup reminder",
                                 tint = sabColors.accentSoft,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -137,7 +139,7 @@ fun DashboardScreen(
                                 )
                                 Text(
                                     text = if (uiState.lastBackupTimestamp == 0L) {
-                                        "No backup exported yet. Save a ZIP copy (data + photos) to protect your offline records."
+                                        "No backup exported yet. Save a ZIP copy (data + photos) to protect your records."
                                     } else {
                                         "Your last backup is older than ${uiState.backupReminderDays} days."
                                     },
@@ -170,11 +172,10 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         DashboardKpiCard(
-                            title = "Total Employees",
+                            title = "Total Staff",
                             count = uiState.totalCount,
                             icon = Icons.Outlined.Groups,
                             accentColor = sabColors.accentSoft,
-                            containerColor = sabColors.accentContainer,
                             onClick = { onNavigateToDirectoryWithStatus(null) },
                             modifier = Modifier
                                 .weight(1f)
@@ -185,7 +186,6 @@ fun DashboardScreen(
                             count = uiState.activeCount,
                             icon = Icons.Outlined.CheckCircleOutline,
                             accentColor = sabColors.statusActive,
-                            containerColor = sabColors.statusActiveContainer,
                             onClick = { onNavigateToDirectoryWithStatus(EmploymentStatus.ACTIVE) },
                             modifier = Modifier
                                 .weight(1f)
@@ -199,9 +199,8 @@ fun DashboardScreen(
                         DashboardKpiCard(
                             title = "Resigned",
                             count = uiState.resignedCount,
-                            icon = Icons.Outlined.ExitToApp,
+                            icon = Icons.AutoMirrored.Outlined.ExitToApp,
                             accentColor = sabColors.statusResigned,
-                            containerColor = sabColors.statusResignedContainer,
                             onClick = { onNavigateToDirectoryWithStatus(EmploymentStatus.RESIGNED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -212,7 +211,6 @@ fun DashboardScreen(
                             count = uiState.terminatedCount,
                             icon = Icons.Outlined.Block,
                             accentColor = sabColors.statusTerminated,
-                            containerColor = sabColors.statusTerminatedContainer,
                             onClick = { onNavigateToDirectoryWithStatus(EmploymentStatus.TERMINATED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -222,7 +220,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Quick Actions Row for fast navigation
+            // Quick Actions Row
             item(key = "quick_actions", contentType = "actions") {
                 Row(
                     modifier = Modifier
@@ -277,7 +275,7 @@ fun DashboardScreen(
                     LiquidGlassCard(
                         shape = MaterialTheme.shapes.medium,
                         accentBorderColor = sabColors.verificationAmber,
-                        containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.85f),
+                        containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.78f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -322,8 +320,8 @@ fun DashboardScreen(
             } else if (uiState.totalCount > 0) {
                 item(key = "designation_header", contentType = "section_header") {
                     SectionHeader(
-                        title = "Designation Breakdown",
-                        trailing = "${uiState.designationStats.size} roles • Tap to filter",
+                        title = "Role Breakdown",
+                        trailing = "${uiState.designationStats.size} ROLES • TAP TO FILTER",
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -338,7 +336,7 @@ fun DashboardScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(11.dp)
                         ) {
                             val maxCount = uiState.designationStats.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
                             uiState.designationStats.forEach { stat ->
@@ -355,7 +353,7 @@ fun DashboardScreen(
                 item(key = "recent_header", contentType = "section_header") {
                     SectionHeader(
                         title = "Recently Added",
-                        trailing = "Latest ${uiState.recentlyAddedEmployees.size}",
+                        trailing = "LATEST ${uiState.recentlyAddedEmployees.size}",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                     )
                 }
@@ -385,14 +383,13 @@ private fun DashboardKpiCard(
     count: Int,
     icon: ImageVector,
     accentColor: Color,
-    containerColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LiquidGlassCard(
         shape = MaterialTheme.shapes.large,
         elevated = true,
-        accentBorderColor = accentColor.copy(alpha = 0.45f),
+        accentBorderColor = accentColor.copy(alpha = 0.32f),
         onClick = onClick,
         modifier = modifier
     ) {
@@ -404,16 +401,21 @@ private fun DashboardKpiCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(containerColor),
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(
+                            width = 0.75.dp,
+                            color = accentColor.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(10.dp)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = title,
                         tint = accentColor,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
                 Text(
@@ -467,7 +469,7 @@ private fun DesignationStatRow(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "${stat.count} (${stat.activeCount} active)",
-                style = MaterialTheme.typography.labelMedium,
+                style = SabMonoBadgeStyle,
                 color = sabColors.accentSoft
             )
         }
@@ -479,7 +481,7 @@ private fun DesignationStatRow(
             strokeCap = StrokeCap.Round,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
+                .height(4.dp)
         )
     }
 }
@@ -502,7 +504,7 @@ private fun SectionHeader(
         )
         Text(
             text = trailing,
-            style = MaterialTheme.typography.labelMedium,
+            style = SabMonoBadgeStyle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

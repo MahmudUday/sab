@@ -1,0 +1,813 @@
+package com.example.data.remote
+
+import com.example.data.model.EmployeeEntity
+import com.example.data.model.EmploymentStatus
+import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.StatusHistoryEntity
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+data class SupabaseEmployeeRecord(
+    val employeeId: String,
+    val fullName: String,
+    val designation: String,
+    val department: String = "Electroplating",
+    val contactNumber: String = "",
+    val joiningDate: String = "",
+    val remarks: String = "",
+    val status: EmploymentStatus = EmploymentStatus.ACTIVE,
+    val leavingDate: String? = null,
+    val departureRemarks: String? = null,
+    val needsVerification: Boolean = false,
+    val photoUrl: String? = null,
+    val photoStoragePath: String? = null,
+    val photoHash: String? = null,
+    val photoUpdatedAt: Long = 0L,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+) {
+    fun toEntity(
+        existingLocal: EmployeeEntity? = null,
+        localPhotoPathToKeep: String? = null
+    ): EmployeeEntity {
+        val hasLocalFile = !localPhotoPathToKeep.isNullOrBlank()
+        val hasCloudUrl = !photoUrl.isNullOrBlank()
+        val resolvedSyncStatus = when {
+            hasLocalFile && hasCloudUrl -> PhotoSyncStatus.SYNCED
+            hasCloudUrl -> PhotoSyncStatus.SYNCED
+            existingLocal != null -> existingLocal.photoSyncStatus
+            else -> PhotoSyncStatus.NONE
+        }
+        return EmployeeEntity(
+            employeeId = employeeId,
+            fullName = fullName,
+            designation = designation,
+            department = department,
+            photoPath = localPhotoPathToKeep,
+            joiningDate = joiningDate,
+            contactNumber = contactNumber,
+            remarks = remarks,
+            status = status,
+            leavingDate = leavingDate,
+            departureRemarks = departureRemarks,
+            needsVerification = needsVerification,
+            createdAt = if (createdAt > 0L) createdAt else (existingLocal?.createdAt ?: System.currentTimeMillis()),
+            updatedAt = if (updatedAt > 0L) updatedAt else (existingLocal?.updatedAt ?: System.currentTimeMillis()),
+            photoHash = photoHash ?: existingLocal?.photoHash,
+            remotePhotoUrl = photoUrl ?: existingLocal?.remotePhotoUrl,
+            photoSyncStatus = resolvedSyncStatus,
+            photoUpdatedAt = if (photoUpdatedAt > 0L) photoUpdatedAt else (existingLocal?.photoUpdatedAt ?: 0L)
+        )
+    }
+
+    companion object {
+        fun fromEntity(entity: EmployeeEntity): SupabaseEmployeeRecord {
+            val resolvedStoragePath = when {
+                !entity.photoHash.isNullOrBlank() ->
+                    SupabaseConfig.buildObjectPath(entity.employeeId, entity.photoHash)
+                else -> null
+            }
+            return SupabaseEmployeeRecord(
+                employeeId = entity.employeeId.trim(),
+                fullName = entity.fullName.trim(),
+                designation = entity.designation.trim(),
+                department = entity.department.trim().ifBlank { "Electroplating" },
+                contactNumber = entity.contactNumber.trim(),
+                joiningDate = entity.joiningDate.trim(),
+                remarks = entity.remarks.trim(),
+                status = entity.status,
+                leavingDate = entity.leavingDate?.trim()?.takeIf { it.isNotBlank() },
+                departureRemarks = entity.departureRemarks?.trim()?.takeIf { it.isNotBlank() },
+                needsVerification = entity.needsVerification,
+                photoUrl = entity.remotePhotoUrl?.trim()?.takeIf { it.isNotBlank() },
+                photoStoragePath = resolvedStoragePath,
+                photoHash = entity.photoHash?.trim()?.takeIf { it.isNotBlank() },
+                photoUpdatedAt = entity.photoUpdatedAt,
+                createdAt = entity.createdAt,
+                updatedAt = entity.updatedAt
+            )
+        }
+    }
+}
+
+data class SupabaseHistoryRecord(
+    val employeeId: String,
+    val previousStatus: EmploymentStatus? = null,
+    val newStatus: EmploymentStatus,
+    val effectiveDate: String = "",
+    val remarks: String = "",
+    val changedAt: Long = 0L
+) {
+    fun toEntity(): StatusHistoryEntity = StatusHistoryEntity(
+        employeeId = employeeId,
+        previousStatus = previousStatus,
+        newStatus = newStatus,
+        effectiveDate = effectiveDate,
+        remarks = remarks,
+        changedAt = changedAt
+    )
+
+    companion object {
+        fun fromEntity(entity: StatusHistoryEntity): SupabaseHistoryRecord = SupabaseHistoryRecord(
+            employeeId = entity.employeeId.trim(),
+            previousStatus = entity.previousStatus,
+            newStatus = entity.newStatus,
+            effectiveDate = entity.effectiveDate.trim(),
+            remarks = entity.remarks.trim(),
+            changedAt = entity.changedAt
+        )
+    }
+}
+
+data class SupabaseTableProbe(
+    val tableName: String,
+    val exists: Boolean,
+    val rowCountSampled: Int = 0,
+    val httpCode: Int = 0,
+    val errorCode: String = "",
+    val errorMessage: String = ""
+)
+
+data class SupabaseDatabaseHealth(
+    val isConfigured: Boolean,
+    val baseUrl: String,
+    val targetBucket: String,
+    val configuredBucketRaw: String,
+    val bucketMismatchDetected: Boolean,
+    val employeesTable: SupabaseTableProbe,
+    val employeePhotosTable: SupabaseTableProbe,
+    val statusHistoryTable: SupabaseTableProbe,
+    val storageObjectsFound: Int
+) {
+    val missingTables: List<String>
+        get() = buildList {
+            if (!employeesTable.exists) add("public.employees")
+            if (!employeePhotosTable.exists) add("public.employee_photos")
+            if (!statusHistoryTable.exists) add("public.status_history")
+        }
+
+    val isSchemaHealthy: Boolean
+        get() = employeesTable.exists && employeePhotosTable.exists && statusHistoryTable.exists
+}
+
+interface SupabaseEmployeeTransport {
+    fun isConfigured(): Boolean
+    fun inspectDatabaseHealth(): Result<SupabaseDatabaseHealth>
+    fun fetchAllEmployees(): Result<List<SupabaseEmployeeRecord>>
+    fun upsertEmployees(records: List<SupabaseEmployeeRecord>): Result<Unit>
+    fun deleteEmployee(employeeId: String): Result<Unit>
+    fun fetchAllStatusHistory(): Result<List<SupabaseHistoryRecord>>
+    fun upsertStatusHistory(records: List<SupabaseHistoryRecord>): Result<Unit>
+    fun upsertPhotoReferencesBatch(records: List<RemotePhotoRecord>): Result<Unit>
+    fun listBucketPhotos(): Result<List<RemotePhotoRecord>>
+}
+
+object SupabaseSchemaSql {
+    val SCRIPT: String = """
+        -- SAB Electroplaters Employee Directory — Supabase PostgreSQL & Storage Schema
+        -- Run once in Supabase Dashboard -> SQL Editor (idempotent; preserves existing data).
+
+        CREATE TABLE IF NOT EXISTS public.employees (
+            employee_id TEXT PRIMARY KEY,
+            full_name TEXT NOT NULL,
+            designation TEXT NOT NULL DEFAULT 'Staff',
+            department TEXT NOT NULL DEFAULT 'Electroplating',
+            contact_number TEXT NOT NULL DEFAULT '',
+            joining_date TEXT NOT NULL DEFAULT '',
+            remarks TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'RESIGNED', 'TERMINATED')),
+            leaving_date TEXT,
+            departure_remarks TEXT,
+            needs_verification BOOLEAN NOT NULL DEFAULT FALSE,
+            photo_url TEXT,
+            photo_storage_path TEXT,
+            photo_hash TEXT,
+            photo_updated_at BIGINT NOT NULL DEFAULT 0,
+            created_at BIGINT NOT NULL DEFAULT 0,
+            updated_at BIGINT NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS public.employee_photos (
+            employee_id TEXT PRIMARY KEY,
+            photo_url TEXT NOT NULL DEFAULT '',
+            storage_path TEXT NOT NULL DEFAULT '',
+            photo_hash TEXT NOT NULL DEFAULT '',
+            updated_at BIGINT NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS public.status_history (
+            id BIGSERIAL PRIMARY KEY,
+            employee_id TEXT NOT NULL,
+            previous_status TEXT,
+            new_status TEXT NOT NULL CHECK (new_status IN ('ACTIVE', 'RESIGNED', 'TERMINATED')),
+            effective_date TEXT NOT NULL DEFAULT '',
+            remarks TEXT NOT NULL DEFAULT '',
+            changed_at BIGINT NOT NULL DEFAULT 0,
+            CONSTRAINT status_history_unique_event UNIQUE (employee_id, changed_at, new_status)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_status_history_employee_id
+            ON public.status_history (employee_id);
+
+        ALTER TABLE public.employees ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE public.employee_photos ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE public.status_history ENABLE ROW LEVEL SECURITY;
+
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'employees' AND policyname = 'sab_employees_anon_all'
+            ) THEN
+                CREATE POLICY sab_employees_anon_all ON public.employees
+                    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'employee_photos' AND policyname = 'sab_employee_photos_anon_all'
+            ) THEN
+                CREATE POLICY sab_employee_photos_anon_all ON public.employee_photos
+                    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'status_history' AND policyname = 'sab_status_history_anon_all'
+            ) THEN
+                CREATE POLICY sab_status_history_anon_all ON public.status_history
+                    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+            END IF;
+        END $$;
+
+        INSERT INTO storage.buckets (id, name, public)
+        VALUES ('employee-photos', 'employee-photos', true)
+        ON CONFLICT (id) DO UPDATE SET public = true;
+
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'sab_employee_photos_storage_read'
+            ) THEN
+                CREATE POLICY sab_employee_photos_storage_read ON storage.objects
+                    FOR SELECT TO anon, authenticated USING (bucket_id = 'employee-photos');
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'sab_employee_photos_storage_insert'
+            ) THEN
+                CREATE POLICY sab_employee_photos_storage_insert ON storage.objects
+                    FOR INSERT TO anon, authenticated WITH CHECK (bucket_id = 'employee-photos');
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'sab_employee_photos_storage_update'
+            ) THEN
+                CREATE POLICY sab_employee_photos_storage_update ON storage.objects
+                    FOR UPDATE TO anon, authenticated USING (bucket_id = 'employee-photos') WITH CHECK (bucket_id = 'employee-photos');
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'sab_employee_photos_storage_delete'
+            ) THEN
+                CREATE POLICY sab_employee_photos_storage_delete ON storage.objects
+                    FOR DELETE TO anon, authenticated USING (bucket_id = 'employee-photos');
+            END IF;
+        END $$;
+    """.trimIndent()
+}
+
+/**
+ * Pure Kotlin JSON serializer/deserializer (no android.jar org.json dependency) so all
+ * Supabase PostgREST mapping logic can be thoroughly unit-tested on the JVM.
+ */
+object SupabaseEmployeeMapper {
+
+    fun toEmployeesUpsertJson(records: List<SupabaseEmployeeRecord>): String {
+        if (records.isEmpty()) return "[]"
+        return records.joinToString(",", "[", "]") { r ->
+            buildString {
+                append('{')
+                append("\"employee_id\":${q(r.employeeId)},")
+                append("\"full_name\":${q(r.fullName)},")
+                append("\"designation\":${q(r.designation)},")
+                append("\"department\":${q(r.department)},")
+                append("\"contact_number\":${q(r.contactNumber)},")
+                append("\"joining_date\":${q(r.joiningDate)},")
+                append("\"remarks\":${q(r.remarks)},")
+                append("\"status\":${q(r.status.name)},")
+                append("\"leaving_date\":${qNullable(r.leavingDate)},")
+                append("\"departure_remarks\":${qNullable(r.departureRemarks)},")
+                append("\"needs_verification\":${r.needsVerification},")
+                append("\"photo_url\":${qNullable(r.photoUrl)},")
+                append("\"photo_storage_path\":${qNullable(r.photoStoragePath)},")
+                append("\"photo_hash\":${qNullable(r.photoHash)},")
+                append("\"photo_updated_at\":${r.photoUpdatedAt},")
+                append("\"created_at\":${r.createdAt},")
+                append("\"updated_at\":${r.updatedAt}")
+                append('}')
+            }
+        }
+    }
+
+    fun parseEmployeesArray(jsonText: String): List<SupabaseEmployeeRecord> {
+        val trimmed = jsonText.trim()
+        if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
+        @Suppress("UNCHECKED_CAST")
+        val list = SimpleJsonReader(trimmed).parseValue() as? List<Any?> ?: return emptyList()
+        return list.mapNotNull { entry ->
+            @Suppress("UNCHECKED_CAST")
+            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val id = str(obj, "employee_id").trim()
+            val name = str(obj, "full_name").trim()
+            if (id.isBlank() || name.isBlank()) return@mapNotNull null
+            SupabaseEmployeeRecord(
+                employeeId = id,
+                fullName = name,
+                designation = str(obj, "designation").ifBlank { "Staff" },
+                department = str(obj, "department").ifBlank { "Electroplating" },
+                contactNumber = str(obj, "contact_number").trim(),
+                joiningDate = str(obj, "joining_date").trim(),
+                remarks = str(obj, "remarks").trim(),
+                status = EmploymentStatus.fromString(str(obj, "status").ifBlank { "ACTIVE" }),
+                leavingDate = nullableStr(obj, "leaving_date"),
+                departureRemarks = nullableStr(obj, "departure_remarks"),
+                needsVerification = boolVal(obj, "needs_verification"),
+                photoUrl = nullableStr(obj, "photo_url"),
+                photoStoragePath = nullableStr(obj, "photo_storage_path"),
+                photoHash = nullableStr(obj, "photo_hash"),
+                photoUpdatedAt = longVal(obj, "photo_updated_at"),
+                createdAt = longVal(obj, "created_at"),
+                updatedAt = longVal(obj, "updated_at")
+            )
+        }
+    }
+
+    fun toStatusHistoryUpsertJson(records: List<SupabaseHistoryRecord>): String {
+        if (records.isEmpty()) return "[]"
+        return records.joinToString(",", "[", "]") { r ->
+            buildString {
+                append('{')
+                append("\"employee_id\":${q(r.employeeId)},")
+                append("\"previous_status\":${qNullable(r.previousStatus?.name)},")
+                append("\"new_status\":${q(r.newStatus.name)},")
+                append("\"effective_date\":${q(r.effectiveDate)},")
+                append("\"remarks\":${q(r.remarks)},")
+                append("\"changed_at\":${r.changedAt}")
+                append('}')
+            }
+        }
+    }
+
+    fun parseStatusHistoryArray(jsonText: String): List<SupabaseHistoryRecord> {
+        val trimmed = jsonText.trim()
+        if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
+        @Suppress("UNCHECKED_CAST")
+        val list = SimpleJsonReader(trimmed).parseValue() as? List<Any?> ?: return emptyList()
+        return list.mapNotNull { entry ->
+            @Suppress("UNCHECKED_CAST")
+            val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
+            val id = str(obj, "employee_id").trim()
+            if (id.isBlank()) return@mapNotNull null
+            val prevRaw = nullableStr(obj, "previous_status")
+            SupabaseHistoryRecord(
+                employeeId = id,
+                previousStatus = prevRaw?.let { EmploymentStatus.fromString(it) },
+                newStatus = EmploymentStatus.fromString(str(obj, "new_status").ifBlank { "ACTIVE" }),
+                effectiveDate = str(obj, "effective_date").trim(),
+                remarks = str(obj, "remarks").trim(),
+                changedAt = longVal(obj, "changed_at")
+            )
+        }
+    }
+
+    fun toPhotoReferencesUpsertJson(records: List<RemotePhotoRecord>): String {
+        if (records.isEmpty()) return "[]"
+        return records.joinToString(",", "[", "]") { r ->
+            buildString {
+                append('{')
+                append("\"employee_id\":${q(r.employeeId)},")
+                append("\"photo_url\":${q(r.photoUrl)},")
+                append("\"storage_path\":${q(r.storagePath)},")
+                append("\"photo_hash\":${q(r.photoHash)},")
+                append("\"updated_at\":${r.updatedAt}")
+                append('}')
+            }
+        }
+    }
+
+    fun parsePostgrestError(jsonText: String): Pair<String, String> {
+        return runCatching {
+            @Suppress("UNCHECKED_CAST")
+            val map = SimpleJsonReader(jsonText).parseValue() as? Map<String, Any?> ?: return@runCatching "" to ""
+            str(map, "code") to str(map, "message")
+        }.getOrDefault("" to jsonText.take(180))
+    }
+
+    private fun qNullable(value: String?): String =
+        if (value == null) "null" else q(value)
+
+    private fun q(value: String): String = buildString(value.length + 2) {
+        append('"')
+        for (ch in value) {
+            when (ch) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (ch.code < 0x20) {
+                    append("\\u%04x".format(ch.code))
+                } else {
+                    append(ch)
+                }
+            }
+        }
+        append('"')
+    }
+
+    private fun str(map: Map<String, Any?>, key: String): String = map[key] as? String ?: ""
+    private fun nullableStr(map: Map<String, Any?>, key: String): String? =
+        (map[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun boolVal(map: Map<String, Any?>, key: String): Boolean = map[key] as? Boolean ?: false
+    private fun longVal(map: Map<String, Any?>, key: String): Long = (map[key] as? Number)?.toLong() ?: 0L
+}
+
+private class SimpleJsonReader(private val text: String) {
+    private var idx = 0
+
+    private fun skipWs() {
+        while (idx < text.length && text[idx].isWhitespace()) idx++
+    }
+
+    fun parseValue(): Any? {
+        skipWs()
+        if (idx >= text.length) error("Unexpected EOF")
+        return when (val c = text[idx]) {
+            '{' -> parseObject()
+            '[' -> parseArray()
+            '"' -> parseString()
+            't', 'f' -> parseBoolean()
+            'n' -> parseNull()
+            '-', in '0'..'9' -> parseNumber()
+            else -> error("Unexpected char '$c' at $idx")
+        }
+    }
+
+    private fun parseObject(): Map<String, Any?> {
+        idx++
+        val map = linkedMapOf<String, Any?>()
+        skipWs()
+        if (idx < text.length && text[idx] == '}') {
+            idx++
+            return map
+        }
+        while (true) {
+            skipWs()
+            val key = parseString()
+            skipWs()
+            require(idx < text.length && text[idx] == ':')
+            idx++
+            map[key] = parseValue()
+            skipWs()
+            if (idx < text.length && text[idx] == ',') {
+                idx++
+            } else {
+                require(idx < text.length && text[idx] == '}')
+                idx++
+                return map
+            }
+        }
+    }
+
+    private fun parseArray(): List<Any?> {
+        idx++
+        val list = mutableListOf<Any?>()
+        skipWs()
+        if (idx < text.length && text[idx] == ']') {
+            idx++
+            return list
+        }
+        while (true) {
+            list.add(parseValue())
+            skipWs()
+            if (idx < text.length && text[idx] == ',') {
+                idx++
+            } else {
+                require(idx < text.length && text[idx] == ']')
+                idx++
+                return list
+            }
+        }
+    }
+
+    private fun parseString(): String {
+        require(idx < text.length && text[idx] == '"')
+        idx++
+        val sb = StringBuilder()
+        while (idx < text.length) {
+            val ch = text[idx++]
+            when (ch) {
+                '"' -> return sb.toString()
+                '\\' -> {
+                    val esc = text[idx++]
+                    when (esc) {
+                        '"', '\\', '/' -> sb.append(esc)
+                        'b' -> sb.append('\b')
+                        'f' -> sb.append('\u000C')
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        'u' -> {
+                            val hex = text.substring(idx, idx + 4)
+                            idx += 4
+                            sb.append(hex.toInt(16).toChar())
+                        }
+                        else -> sb.append(esc)
+                    }
+                }
+                else -> sb.append(ch)
+            }
+        }
+        error("Unterminated JSON string")
+    }
+
+    private fun parseBoolean(): Boolean {
+        return if (text.startsWith("true", idx)) {
+            idx += 4
+            true
+        } else if (text.startsWith("false", idx)) {
+            idx += 5
+            false
+        } else {
+            error("Invalid boolean")
+        }
+    }
+
+    private fun parseNull(): Any? {
+        require(text.startsWith("null", idx))
+        idx += 4
+        return null
+    }
+
+    private fun parseNumber(): Number {
+        val start = idx
+        if (text[idx] == '-') idx++
+        while (idx < text.length && text[idx] in '0'..'9') idx++
+        val isFloat = idx < text.length && (text[idx] == '.' || text[idx] == 'e' || text[idx] == 'E')
+        if (isFloat) {
+            while (idx < text.length && (text[idx] in '0'..'9' || text[idx] in ".eE+-")) idx++
+            return text.substring(start, idx).toDouble()
+        }
+        return text.substring(start, idx).toLong()
+    }
+}
+
+class HttpUrlConnectionSupabaseEmployeeClient(
+    private val photoClient: HttpUrlConnectionSupabaseClient = HttpUrlConnectionSupabaseClient()
+) : SupabaseEmployeeTransport {
+
+    companion object {
+        private const val CONNECT_TIMEOUT_MS = 12_000
+        private const val READ_TIMEOUT_MS = 25_000
+        private const val UPSERT_BATCH_SIZE = 50
+    }
+
+    override fun isConfigured(): Boolean = SupabaseConfig.isConfigured
+
+    override fun inspectDatabaseHealth(): Result<SupabaseDatabaseHealth> = runCatching {
+        requireConfigured()
+        val empProbe = probeTable("employees")
+        val photosProbe = probeTable("employee_photos")
+        val historyProbe = probeTable("status_history")
+        val storageObjects = runCatching {
+            photoClient.listAllStorageObjectsAcrossCandidateBuckets().size
+        }.getOrDefault(0)
+
+        val configuredRaw = SupabaseConfig.bucket
+        val mismatch = configuredRaw.isNotBlank() &&
+            !configuredRaw.equals(SupabaseConfig.DEFAULT_PHOTO_BUCKET, ignoreCase = true)
+
+        SupabaseDatabaseHealth(
+            isConfigured = true,
+            baseUrl = SupabaseConfig.baseUrl,
+            targetBucket = SupabaseConfig.effectiveBucket,
+            configuredBucketRaw = configuredRaw,
+            bucketMismatchDetected = mismatch,
+            employeesTable = empProbe,
+            employeePhotosTable = photosProbe,
+            statusHistoryTable = historyProbe,
+            storageObjectsFound = storageObjects
+        )
+    }
+
+    private fun probeTable(tableName: String): SupabaseTableProbe {
+        val endpoint = "${SupabaseConfig.baseUrl}/rest/v1/$tableName?select=employee_id&limit=1000"
+        val conn = openConnection(endpoint, "GET").apply {
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Prefer", "count=exact")
+        }
+        return try {
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val contentRangeCount = parseTotalFromContentRange(conn.getHeaderField("Content-Range"))
+                val sampledCount = contentRangeCount ?: runCatching {
+                    @Suppress("UNCHECKED_CAST")
+                    (SimpleJsonReader(body.trim()).parseValue() as? List<Any?>)?.size ?: 0
+                }.getOrDefault(0)
+                SupabaseTableProbe(
+                    tableName = tableName,
+                    exists = true,
+                    rowCountSampled = sampledCount,
+                    httpCode = code
+                )
+            } else {
+                val errBody = readErrorBody(conn)
+                val (errCode, errMsg) = SupabaseEmployeeMapper.parsePostgrestError(errBody)
+                val isMissing = code == 404 || errCode.equals("PGRST205", ignoreCase = true)
+                SupabaseTableProbe(
+                    tableName = tableName,
+                    exists = !isMissing && code in 200..299,
+                    rowCountSampled = 0,
+                    httpCode = code,
+                    errorCode = errCode.ifBlank { if (code == 404) "PGRST205" else "HTTP_$code" },
+                    errorMessage = errMsg.ifBlank { errBody.take(180) }
+                )
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun parseTotalFromContentRange(header: String?): Int? {
+        if (header.isNullOrBlank()) return null
+        val totalStr = header.substringAfter('/', "").trim()
+        return totalStr.toIntOrNull()
+    }
+
+    override fun fetchAllEmployees(): Result<List<SupabaseEmployeeRecord>> = runCatching {
+        requireConfigured()
+        val all = mutableListOf<SupabaseEmployeeRecord>()
+        var offset = 0
+        val pageSize = 1000
+        while (true) {
+            val endpoint = "${SupabaseConfig.baseUrl}/rest/v1/employees?select=*&order=employee_id.asc&limit=$pageSize&offset=$offset"
+            val conn = openConnection(endpoint, "GET").apply {
+                setRequestProperty("Accept", "application/json")
+            }
+            val page = try {
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val err = readErrorBody(conn)
+                    error("Supabase employees query failed (HTTP $code): $err")
+                }
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                SupabaseEmployeeMapper.parseEmployeesArray(body)
+            } finally {
+                conn.disconnect()
+            }
+            all.addAll(page)
+            if (page.size < pageSize) break
+            offset += pageSize
+        }
+        all
+    }
+
+    override fun upsertEmployees(records: List<SupabaseEmployeeRecord>): Result<Unit> = runCatching {
+        requireConfigured()
+        if (records.isEmpty()) return@runCatching
+        records.chunked(UPSERT_BATCH_SIZE).forEach { chunk ->
+            val endpoint = "${SupabaseConfig.baseUrl}/rest/v1/employees?on_conflict=employee_id"
+            val payload = SupabaseEmployeeMapper.toEmployeesUpsertJson(chunk).toByteArray(Charsets.UTF_8)
+            postJson(
+                endpoint = endpoint,
+                payload = payload,
+                prefer = "resolution=merge-duplicates,return=minimal",
+                contextLabel = "employees upsert"
+            )
+        }
+    }
+
+    override fun deleteEmployee(employeeId: String): Result<Unit> = runCatching {
+        requireConfigured()
+        val encodedId = URLEncoder.encode(employeeId.trim(), Charsets.UTF_8.name())
+        deleteEndpoint("${SupabaseConfig.baseUrl}/rest/v1/employees?employee_id=eq.$encodedId", "employee delete")
+        deleteEndpoint("${SupabaseConfig.baseUrl}/rest/v1/status_history?employee_id=eq.$encodedId", "history delete")
+        deleteEndpoint("${SupabaseConfig.baseUrl}/rest/v1/employee_photos?employee_id=eq.$encodedId", "photo ref delete")
+    }
+
+    override fun fetchAllStatusHistory(): Result<List<SupabaseHistoryRecord>> = runCatching {
+        requireConfigured()
+        val endpoint = "${SupabaseConfig.baseUrl}/rest/v1/status_history?select=*&order=changed_at.desc&limit=5000"
+        val conn = openConnection(endpoint, "GET").apply {
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val err = readErrorBody(conn)
+                error("Supabase status_history query failed (HTTP $code): $err")
+            }
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            SupabaseEmployeeMapper.parseStatusHistoryArray(body)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    override fun upsertStatusHistory(records: List<SupabaseHistoryRecord>): Result<Unit> = runCatching {
+        requireConfigured()
+        if (records.isEmpty()) return@runCatching
+        records.chunked(UPSERT_BATCH_SIZE).forEach { chunk ->
+            val endpoint = "${SupabaseConfig.baseUrl}/rest/v1/status_history?on_conflict=employee_id,changed_at,new_status"
+            val payload = SupabaseEmployeeMapper.toStatusHistoryUpsertJson(chunk).toByteArray(Charsets.UTF_8)
+            postJson(
+                endpoint = endpoint,
+                payload = payload,
+                prefer = "resolution=ignore-duplicates,return=minimal",
+                contextLabel = "status_history upsert"
+            )
+        }
+    }
+
+    override fun upsertPhotoReferencesBatch(records: List<RemotePhotoRecord>): Result<Unit> = runCatching {
+        requireConfigured()
+        if (records.isEmpty()) return@runCatching
+        records.chunked(UPSERT_BATCH_SIZE).forEach { chunk ->
+            val endpoint = "${SupabaseConfig.baseUrl}/rest/v1/employee_photos?on_conflict=employee_id"
+            val payload = SupabaseEmployeeMapper.toPhotoReferencesUpsertJson(chunk).toByteArray(Charsets.UTF_8)
+            postJson(
+                endpoint = endpoint,
+                payload = payload,
+                prefer = "resolution=merge-duplicates,return=minimal",
+                contextLabel = "employee_photos upsert"
+            )
+        }
+    }
+
+    override fun listBucketPhotos(): Result<List<RemotePhotoRecord>> = runCatching {
+        requireConfigured()
+        photoClient.listAllStorageObjectsAcrossCandidateBuckets()
+    }
+
+    private fun postJson(
+        endpoint: String,
+        payload: ByteArray,
+        prefer: String,
+        contextLabel: String
+    ) {
+        val conn = openConnection(endpoint, "POST").apply {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Prefer", prefer)
+            setFixedLengthStreamingMode(payload.size)
+        }
+        try {
+            conn.outputStream.use { out ->
+                out.write(payload)
+                out.flush()
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = readErrorBody(conn)
+                error("Supabase $contextLabel failed (HTTP $code): $errBody")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun deleteEndpoint(endpoint: String, contextLabel: String) {
+        val conn = openConnection(endpoint, "DELETE")
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299 && code != 404) {
+                val errBody = readErrorBody(conn)
+                error("Supabase $contextLabel failed (HTTP $code): $errBody")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun openConnection(urlStr: String, method: String): HttpURLConnection {
+        val url = URL(urlStr)
+        require(url.protocol.equals("https", ignoreCase = true)) {
+            "Supabase URL must use HTTPS."
+        }
+        return (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("apikey", SupabaseConfig.anonKey)
+            setRequestProperty("Authorization", "Bearer ${SupabaseConfig.anonKey}")
+        }
+    }
+
+    private fun readErrorBody(conn: HttpURLConnection): String {
+        return runCatching {
+            conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(240) }.orEmpty()
+        }.getOrDefault("")
+    }
+
+    private fun requireConfigured() {
+        check(SupabaseConfig.isConfigured) {
+            "Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in Secrets."
+        }
+    }
+}

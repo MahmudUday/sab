@@ -20,6 +20,7 @@ import com.example.data.local.InitialEmployeeSeed
 import com.example.data.local.SettingsDataStore
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
@@ -29,6 +30,7 @@ import com.example.data.repository.BackupZipArchive
 import com.example.data.repository.BulkPhotoImportResult
 import com.example.data.repository.BulkPhotoItemStatus
 import com.example.data.repository.BulkPhotoPreview
+import com.example.data.repository.CloudDirectorySyncReport
 import com.example.data.repository.EmployeeRepository
 import com.example.data.repository.EmployeeValidator
 import com.example.data.repository.ImportExecutionResult
@@ -86,7 +88,9 @@ data class DirectoryUiState(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val pendingPhotoSyncCount: Int = 0,
     val failedPhotoSyncCount: Int = 0,
+    val pendingEmployeeSyncCount: Int = 0,
     val isPhotoSyncRunning: Boolean = false,
+    val isDirectoryCloudSyncing: Boolean = false,
     val isSupabaseConfigured: Boolean = false,
     val isLoading: Boolean = true
 )
@@ -138,7 +142,11 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _verifiedSyncReport = MutableStateFlow<VerifiedRosterSyncReport?>(null)
     val verifiedSyncReport: StateFlow<VerifiedRosterSyncReport?> = _verifiedSyncReport.asStateFlow()
 
+    private val _cloudSyncReport = MutableStateFlow<CloudDirectorySyncReport?>(null)
+    val cloudSyncReport: StateFlow<CloudDirectorySyncReport?> = _cloudSyncReport.asStateFlow()
+
     private val _isPhotoSyncRunning = MutableStateFlow(false)
+    private val _isDirectoryCloudSyncing = MutableStateFlow(false)
 
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -153,11 +161,20 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         val photoCount: Int = 0
     )
 
+    private data class SyncStatusSnapshot(
+        val pendingPhotos: List<PendingPhotoSyncEntity>,
+        val isPhotoSyncRunning: Boolean,
+        val pendingEmployees: List<PendingEmployeeSyncEntity>,
+        val isDirectorySyncing: Boolean
+    )
+
     private val syncStatusFlow = combine(
         repository.pendingPhotoSyncs,
-        _isPhotoSyncRunning
-    ) { pendingList, syncRunning ->
-        pendingList to syncRunning
+        _isPhotoSyncRunning,
+        repository.pendingEmployeeSyncs,
+        _isDirectoryCloudSyncing
+    ) { pendingPhotos, photoRunning, pendingEmployees, dirSyncing ->
+        SyncStatusSnapshot(pendingPhotos, photoRunning, pendingEmployees, dirSyncing)
     }
 
     private data class FilterCriteria(
@@ -181,7 +198,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         filterFlow,
         settingsStore.preferencesFlow,
         syncStatusFlow
-    ) { employees, filters, prefs, syncPair ->
+    ) { employees, filters, prefs, syncSnap ->
         buildUiState(
             employees = employees,
             query = filters.query,
@@ -189,8 +206,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             statusFilter = filters.statusFilter,
             designationFilter = filters.designationFilter,
             prefs = prefs,
-            pendingSyncs = syncPair.first,
-            isPhotoSyncRunning = syncPair.second
+            syncSnapshot = syncSnap
         )
     }
         .flowOn(Dispatchers.Default)
@@ -227,7 +243,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _verifiedSyncReport.value = repository.loadLastVerifiedRosterReport()
             }
             repository.pruneOrphanPhotoFiles()
-            if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
+            if (repository.isSupabaseConfigured()) {
+                syncDirectoryWithCloudInternal(showFeedback = false)
+            } else if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
                 syncPendingPhotosInternal(showFeedback = false)
             }
         }
@@ -255,8 +273,11 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     viewModelScope.launch {
-                        if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
-                            syncPendingPhotosInternal(showFeedback = false)
+                        val hasPending = repository.pendingPhotoSyncs.first().isNotEmpty() ||
+                            repository.pendingEmployeeSyncs.first().isNotEmpty() ||
+                            !settingsStore.preferencesFlow.first().hasCompletedInitialCloudPull
+                        if (hasPending) {
+                            syncDirectoryWithCloudInternal(showFeedback = false)
                         }
                     }
                 }
@@ -264,8 +285,11 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                     if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
                         viewModelScope.launch {
-                            if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
-                                syncPendingPhotosInternal(showFeedback = false)
+                            val hasPending = repository.pendingPhotoSyncs.first().isNotEmpty() ||
+                                repository.pendingEmployeeSyncs.first().isNotEmpty() ||
+                                !settingsStore.preferencesFlow.first().hasCompletedInitialCloudPull
+                            if (hasPending) {
+                                syncDirectoryWithCloudInternal(showFeedback = false)
                             }
                         }
                     }
@@ -299,9 +323,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         statusFilter: EmploymentStatus?,
         designationFilter: String?,
         prefs: AppPreferences,
-        pendingSyncs: List<PendingPhotoSyncEntity>,
-        isPhotoSyncRunning: Boolean
+        syncSnapshot: SyncStatusSnapshot
     ): DirectoryUiState {
+        val pendingSyncs = syncSnapshot.pendingPhotos
         val filtered = SearchMatcher.filterAndSort(
             employees = employees,
             query = query,
@@ -366,7 +390,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             themeMode = prefs.themeMode,
             pendingPhotoSyncCount = pendingSyncs.size,
             failedPhotoSyncCount = failedCount,
-            isPhotoSyncRunning = isPhotoSyncRunning,
+            pendingEmployeeSyncCount = syncSnapshot.pendingEmployees.size,
+            isPhotoSyncRunning = syncSnapshot.isPhotoSyncRunning,
+            isDirectoryCloudSyncing = syncSnapshot.isDirectorySyncing,
             isSupabaseConfigured = repository.isSupabaseConfigured(),
             isLoading = false
         )
@@ -469,9 +495,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 is AddEmployeeResult.Success -> {
                     _events.emit(UiFeedbackEvent.EmployeeSaved(savedId = entity.employeeId))
                     _events.emit(UiFeedbackEvent.ShowSnackbar("Added ID ${entity.employeeId} (${entity.fullName})"))
-                    if (pendingPhotoUri != null) {
-                        launch { syncPendingPhotosInternal(showFeedback = false) }
-                    }
+                    launch { syncDirectoryWithCloudInternal(showFeedback = false) }
                 }
                 is AddEmployeeResult.DuplicateId -> {
                     _events.emit(UiFeedbackEvent.AddFormError("Duplicate ID: '${result.existingId}' already exists."))
@@ -528,9 +552,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     )
                     _events.emit(UiFeedbackEvent.ShowSnackbar("Updated ${fullName.trim()} (ID ${result.savedEmployeeId})"))
-                    if (pendingPhotoUri != null || removeExistingPhoto) {
-                        launch { syncPendingPhotosInternal(showFeedback = false) }
-                    }
+                    launch { syncDirectoryWithCloudInternal(showFeedback = false) }
                 }
                 is UpdateEmployeeResult.DuplicateId -> {
                     _events.emit(UiFeedbackEvent.AddFormError("Duplicate ID: '${result.existingId}' already exists."))
@@ -547,7 +569,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             val savedPath = repository.updateEmployeePhoto(employee, photoUri)
             if (savedPath != null) {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Photo updated for ${employee.fullName}"))
-                launch { syncPendingPhotosInternal(showFeedback = false) }
+                launch { syncDirectoryWithCloudInternal(showFeedback = false) }
             } else {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Could not load selected photo"))
             }
@@ -558,7 +580,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.removeEmployeePhoto(employee)
             _events.emit(UiFeedbackEvent.ShowSnackbar("Photo removed"))
-            launch { syncPendingPhotosInternal(showFeedback = false) }
+            launch { syncDirectoryWithCloudInternal(showFeedback = false) }
         }
     }
 
@@ -577,6 +599,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                         EmploymentStatus.TERMINATED -> "${employee.fullName} moved to Former Employees (Terminated)"
                     }
                     _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
+                    launch { syncDirectoryWithCloudInternal(showFeedback = false) }
                 }
                 is UpdateEmployeeResult.DuplicateId -> {
                     _events.emit(UiFeedbackEvent.ShowSnackbar("Duplicate ID '${result.existingId}'"))
@@ -592,6 +615,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.deleteEmployee(employee.employeeId)
             _events.emit(UiFeedbackEvent.ShowSnackbar("Deleted ${employee.fullName} (${employee.employeeId})"))
+            launch { syncDirectoryWithCloudInternal(showFeedback = false) }
         }
     }
 
@@ -811,6 +835,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     }
                     _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
+                    launch { syncDirectoryWithCloudInternal(showFeedback = false) }
                 }
                 is ImportExecutionResult.Failure -> {
                     _events.emit(UiFeedbackEvent.ShowSnackbar(executionResult.message))
@@ -920,6 +945,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
                 _events.emit(UiFeedbackEvent.ShowSnackbar(toast))
+                launch { syncDirectoryWithCloudInternal(showFeedback = false) }
             }.onFailure { err ->
                 _bulkPhotoImportState.value = BulkPhotoImportUiState.Error(
                     err.message ?: "Bulk photo import failed safely without corrupting records."
@@ -1051,6 +1077,39 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 "Verified sync complete: ${report.updatedCount} updated, ${report.newlyAddedCount} added, ${report.conflictCount} conflicts"
             }
             _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
+            launch { syncDirectoryWithCloudInternal(showFeedback = false) }
+        }
+    }
+
+    fun syncDirectoryWithCloud(showFeedback: Boolean = true) {
+        viewModelScope.launch {
+            syncDirectoryWithCloudInternal(showFeedback = showFeedback)
+        }
+    }
+
+    private suspend fun syncDirectoryWithCloudInternal(showFeedback: Boolean): CloudDirectorySyncReport? {
+        if (_isDirectoryCloudSyncing.value) return null
+        _isDirectoryCloudSyncing.value = true
+        return try {
+            val prefs = settingsStore.preferencesFlow.first()
+            val report = repository.syncDirectoryWithSupabase(
+                isInitialInstallPull = !prefs.hasCompletedInitialCloudPull
+            )
+            _cloudSyncReport.value = report
+            if (report.schemaHealthy && !report.isOffline && report.errorMessage == null) {
+                settingsStore.setInitialCloudPullDone(true)
+            }
+            if (showFeedback && report.summaryMessage.isNotBlank()) {
+                _events.emit(UiFeedbackEvent.ShowSnackbar(report.summaryMessage))
+            }
+            report
+        } catch (t: Throwable) {
+            if (showFeedback) {
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Supabase sync error: ${t.message}"))
+            }
+            null
+        } finally {
+            _isDirectoryCloudSyncing.value = false
         }
     }
 

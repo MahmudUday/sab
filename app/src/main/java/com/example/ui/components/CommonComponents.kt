@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -57,6 +57,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
+import com.example.ui.theme.SabMonoBadgeStyle
 import com.example.ui.theme.SabTheme
 import java.io.File
 
@@ -79,11 +80,11 @@ fun BrandHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .liquidGlassSurface(
-                    cornerRadius = 20.dp,
+                    cornerRadius = 18.dp,
                     elevated = true,
                     accentBorder = if (isManagementMode) sabColors.accent else null
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -102,17 +103,18 @@ fun BrandHeader(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
+                            .width(3.dp)
+                            .height(16.dp)
+                            .clip(RoundedCornerShape(2.dp))
                             .background(
-                                Brush.radialGradient(
+                                Brush.verticalGradient(
                                     colors = listOf(sabColors.accentSoft, sabColors.accent)
                                 )
                             )
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "SAB ELECTROPLATERS",
+                        text = "Electroplating SAB",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
@@ -125,7 +127,7 @@ fun BrandHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 17.dp, top = 2.dp)
+                    modifier = Modifier.padding(start = 13.dp, top = 2.dp)
                 )
             }
 
@@ -135,27 +137,27 @@ fun BrandHeader(
                 exit = fadeOut()
             ) {
                 Surface(
-                    color = sabColors.accentContainer.copy(alpha = 0.9f),
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, sabColors.accent.copy(alpha = 0.8f)),
+                    color = sabColors.accentContainer.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, sabColors.accent.copy(alpha = 0.6f)),
                     modifier = Modifier
                         .padding(start = 8.dp)
                         .testTag("management_mode_badge")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AdminPanelSettings,
                             contentDescription = "Management Mode Active",
                             tint = sabColors.accentSoft,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "MANAGE",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "ADMIN",
+                            style = SabMonoBadgeStyle,
                             color = sabColors.accentSoft
                         )
                     }
@@ -180,7 +182,7 @@ fun EmployeeAvatar(
             .filter { it.isNotBlank() }
             .take(2)
             .joinToString("") { it.first().uppercase() }
-            .ifBlank { "SE" }
+            .ifBlank { "ES" }
     }
 
     val photoFile = remember(photoPath) {
@@ -191,7 +193,12 @@ fun EmployeeAvatar(
     }
     val targetPx = with(LocalDensity.current) { size.roundToPx().coerceIn(96, 320) }
     val avatarShape = remember(size) {
-        RoundedCornerShape(if (size >= 72.dp) 22.dp else 15.dp)
+        RoundedCornerShape(if (size >= 72.dp) 20.dp else 13.dp)
+    }
+    val borderBrush = remember(sabColors.glassBorderHighlight, sabColors.glassBorderEdge) {
+        Brush.linearGradient(
+            colors = listOf(sabColors.glassBorderHighlight, sabColors.glassBorderEdge)
+        )
     }
 
     Box(modifier = modifier.size(size)) {
@@ -212,42 +219,27 @@ fun EmployeeAvatar(
                 modifier = Modifier
                     .size(size)
                     .clip(avatarShape)
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(sabColors.glassBorderHighlight, sabColors.glassBorderEdge)
-                        ),
-                        shape = avatarShape
-                    )
+                    .border(width = 1.dp, brush = borderBrush, shape = avatarShape)
             )
         } else {
-            val avatarBrush = remember(sabColors.accentContainer, sabColors.accent) {
-                Brush.linearGradient(
-                    colors = listOf(
-                        sabColors.accentContainer.copy(alpha = 0.95f),
-                        sabColors.accent.copy(alpha = 0.22f)
-                    )
-                )
+            val avatarBgTop = MaterialTheme.colorScheme.surfaceContainerHigh
+            val avatarBgBottom = MaterialTheme.colorScheme.surfaceContainer
+            val avatarBrush = remember(avatarBgTop, avatarBgBottom) {
+                Brush.verticalGradient(colors = listOf(avatarBgTop, avatarBgBottom))
             }
             Box(
                 modifier = Modifier
                     .size(size)
                     .clip(avatarShape)
                     .background(brush = avatarBrush)
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(sabColors.glassBorderHighlight, sabColors.accent.copy(alpha = 0.35f))
-                        ),
-                        shape = avatarShape
-                    ),
+                    .border(width = 1.dp, brush = borderBrush, shape = avatarShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = initials,
                     style = if (size >= 72.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
-                    color = sabColors.accentSoft,
-                    fontWeight = FontWeight.Bold
+                    color = sabColors.silver,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
@@ -256,7 +248,7 @@ fun EmployeeAvatar(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(15.dp)
+                    .size(14.dp)
                     .clip(CircleShape)
                     .background(sabColors.verificationAmber)
                     .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
@@ -286,17 +278,28 @@ fun StatusBadge(
     }
 
     Surface(
-        color = bg.copy(alpha = 0.92f),
-        shape = RoundedCornerShape(50),
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.45f)),
+        color = bg.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(0.75.dp, fg.copy(alpha = 0.38f)),
         modifier = modifier
     ) {
-        Text(
-            text = status.label.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(fg)
+            )
+            Text(
+                text = status.label.uppercase(),
+                style = SabMonoBadgeStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                color = fg
+            )
+        }
     }
 }
 
@@ -316,7 +319,7 @@ fun EmployeeRowCard(
             .fillMaxWidth()
             .testTag("employee_card_${employee.employeeId}")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -324,34 +327,41 @@ fun EmployeeRowCard(
                 EmployeeAvatar(
                     fullName = employee.fullName,
                     photoPath = employee.photoPath,
-                    size = 50.dp,
+                    size = 48.dp,
                     needsVerification = employee.needsVerification
                 )
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Surface(
-                            color = sabColors.accentContainer.copy(alpha = 0.72f),
-                            shape = RoundedCornerShape(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
+                                .border(
+                                    width = 0.75.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(6.dp)
+                                )
                         ) {
                             Text(
                                 text = "ID ${employee.employeeId}",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = SabMonoBadgeStyle,
                                 color = sabColors.accentSoft,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                         if (employee.needsVerification) {
-                            Surface(
-                                color = sabColors.verificationAmberContainer,
-                                shape = RoundedCornerShape(6.dp)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(sabColors.verificationAmberContainer)
                             ) {
                                 Text(
                                     text = "VERIFY",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = SabMonoBadgeStyle,
                                     color = sabColors.verificationAmber,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
@@ -381,7 +391,7 @@ fun EmployeeRowCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = 1.dp)
                     )
                 }
 
@@ -391,15 +401,15 @@ fun EmployeeRowCard(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         StatusBadge(status = employee.status)
                         if (onQuickEditClick == null) {
                             Icon(
                                 imageVector = Icons.Outlined.ChevronRight,
                                 contentDescription = "View profile",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -414,7 +424,7 @@ fun EmployeeRowCard(
                                 imageVector = Icons.Outlined.Edit,
                                 contentDescription = "Edit ${employee.fullName}",
                                 tint = sabColors.accentSoft,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -452,16 +462,21 @@ fun EmptyDirectoryNotice(
         ) {
             Box(
                 modifier = Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(sabColors.accentContainer),
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = RoundedCornerShape(14.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
                     tint = sabColors.accentSoft,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
             Spacer(modifier = Modifier.size(14.dp))
@@ -480,7 +495,7 @@ fun EmptyDirectoryNotice(
                 Spacer(modifier = Modifier.size(16.dp))
                 Button(
                     onClick = onActionClick,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -506,10 +521,9 @@ fun ConfirmationDialog(
     onDismiss: () -> Unit
 ) {
     val sabColors = SabTheme.colors
-    AlertDialog(
+    SabGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
+        accentBorderColor = if (isDestructive) sabColors.statusTerminated else null,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -518,7 +532,7 @@ fun ConfirmationDialog(
                     tint = if (isDestructive) sabColors.statusTerminated else sabColors.accentSoft,
                     modifier = Modifier.size(22.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
@@ -526,14 +540,23 @@ fun ConfirmationDialog(
                 )
             }
         },
-        text = {
+        content = {
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
-        confirmButton = {
+        actions = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("dialog_cancel_button")
+            ) {
+                Text("Cancel")
+            }
             Button(
                 onClick = onConfirm,
                 shape = RoundedCornerShape(12.dp),
@@ -541,18 +564,11 @@ fun ConfirmationDialog(
                     containerColor = if (isDestructive) sabColors.statusTerminated else sabColors.accent,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier.testTag("dialog_confirm_button")
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("dialog_confirm_button")
             ) {
                 Text(confirmText)
-            }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.testTag("dialog_cancel_button")
-            ) {
-                Text("Cancel")
             }
         }
     )

@@ -3,8 +3,8 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -44,17 +43,16 @@ fun VerifiedRosterSyncDialog(
         SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(ts))
     } ?: "Not yet synced"
 
-    AlertDialog(
+    SabGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
                 text = "Verified Excel Roster Report",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
-        text = {
+        content = {
             if (report == null) {
                 Text(
                     text = "No sync report recorded yet. Run Verified Excel Roster Sync to validate and reconcile all 56 employee records safely.",
@@ -77,7 +75,7 @@ fun VerifiedRosterSyncDialog(
 
                     item(key = "counts") {
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
@@ -117,7 +115,9 @@ fun VerifiedRosterSyncDialog(
                                     OutlinedButton(
                                         onClick = onExportPreSyncBackup,
                                         shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.testTag("export_presync_backup_button")
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("export_presync_backup_button")
                                     ) {
                                         Text("Save Pre-Update Backup Copy")
                                     }
@@ -222,34 +222,36 @@ fun VerifiedRosterSyncDialog(
                 }
             }
         },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (report != null && report.conflictCount > 0) {
-                    OutlinedButton(
-                        onClick = { onReRunSync(true) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.verificationAmber),
-                        modifier = Modifier.testTag("sync_overwrite_conflicts_button")
-                    ) {
-                        Text("Apply Excel Over Conflicts")
-                    }
-                }
-                Button(
-                    onClick = { onReRunSync(false) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("sync_rerun_safe_button")
-                ) {
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Text("Re-Verify & Sync")
-                }
-            }
-        },
-        dismissButton = {
+        actions = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag("sync_report_close_button")
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("sync_report_close_button")
             ) {
                 Text("Close")
+            }
+            if (report != null && report.conflictCount > 0) {
+                OutlinedButton(
+                    onClick = { onReRunSync(true) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.verificationAmber),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("sync_overwrite_conflicts_button")
+                ) {
+                    Text("Apply Over Conflicts")
+                }
+            }
+            Button(
+                onClick = { onReRunSync(false) },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("sync_rerun_safe_button")
+            ) {
+                Spacer(modifier = Modifier.width(2.dp))
+                Text("Re-Verify & Sync")
             }
         }
     )

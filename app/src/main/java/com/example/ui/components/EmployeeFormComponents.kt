@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.Today
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,6 +62,14 @@ import java.util.Locale
 fun todayIsoDate(): String {
     return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 }
+
+@Composable
+private fun glassFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = SabTheme.colors.accent,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+    focusedLabelColor = SabTheme.colors.accentSoft,
+    cursorColor = SabTheme.colors.accentSoft
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -115,17 +124,18 @@ fun EmployeeFormDialog(
         }
     }
 
-    AlertDialog(
+    val fieldColors = glassFieldColors()
+
+    SabGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
                 text = if (isEdit) "Edit Employee" else "Add New Employee",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
-        text = {
+        content = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -148,8 +158,8 @@ fun EmployeeFormDialog(
 
                 // Photo Editor Row (available for BOTH Add & Edit)
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
+                    shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -164,14 +174,14 @@ fun EmployeeFormDialog(
                                 contentDescription = "Selected employee photo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(58.dp)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(14.dp))
                             )
                         } else {
                             EmployeeAvatar(
-                                fullName = fullName.ifBlank { initialEmployee?.fullName ?: "SE" },
+                                fullName = fullName.ifBlank { initialEmployee?.fullName ?: "ES" },
                                 photoPath = if (removeExistingPhoto) null else initialEmployee?.photoPath,
-                                size = 58.dp
+                                size = 56.dp
                             )
                         }
 
@@ -188,6 +198,7 @@ fun EmployeeFormDialog(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("form_pick_photo_button")
                             ) {
                                 Icon(
@@ -226,7 +237,8 @@ fun EmployeeFormDialog(
                     label = { Text("Employee ID *") },
                     placeholder = { Text("e.g. 5201") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_employee_id_input")
@@ -237,7 +249,8 @@ fun EmployeeFormDialog(
                     onValueChange = { fullName = it },
                     label = { Text("Full Name *") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_full_name_input")
@@ -249,7 +262,8 @@ fun EmployeeFormDialog(
                     label = { Text("Designation *") },
                     placeholder = { Text("e.g. Operator") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_designation_input")
@@ -261,7 +275,8 @@ fun EmployeeFormDialog(
                     label = { Text("Department") },
                     placeholder = { Text("e.g. Electroplating") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_department_input")
@@ -273,7 +288,8 @@ fun EmployeeFormDialog(
                     label = { Text("Joining Date") },
                     placeholder = { Text("YYYY-MM-DD") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     trailingIcon = {
                         IconButton(onClick = { joiningDate = todayIsoDate() }) {
                             Icon(
@@ -292,7 +308,8 @@ fun EmployeeFormDialog(
                     onValueChange = { contactNumber = it },
                     label = { Text("Contact Number (Optional)") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_contact_input")
@@ -304,7 +321,8 @@ fun EmployeeFormDialog(
                     label = { Text("Remarks") },
                     minLines = 2,
                     maxLines = 4,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("form_remarks_input")
@@ -334,6 +352,7 @@ fun EmployeeFormDialog(
                                             leavingDate = todayIsoDate()
                                         }
                                     },
+                                    shape = RoundedCornerShape(10.dp),
                                     label = { Text(option.label) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = tint.copy(alpha = 0.2f),
@@ -352,7 +371,8 @@ fun EmployeeFormDialog(
                             label = { Text("Leaving Date") },
                             placeholder = { Text("YYYY-MM-DD") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
                             trailingIcon = {
                                 IconButton(onClick = { leavingDate = todayIsoDate() }) {
                                     Icon(Icons.Outlined.Today, contentDescription = "Set today's leaving date")
@@ -369,7 +389,8 @@ fun EmployeeFormDialog(
                             label = { Text("Departure Remarks") },
                             minLines = 2,
                             maxLines = 3,
-                            shape = RoundedCornerShape(14.dp),
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("form_departure_remarks_input")
@@ -401,7 +422,15 @@ fun EmployeeFormDialog(
                 }
             }
         },
-        confirmButton = {
+        actions = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("form_cancel_button")
+            ) {
+                Text("Cancel")
+            }
             Button(
                 onClick = {
                     onSave(
@@ -421,17 +450,11 @@ fun EmployeeFormDialog(
                     )
                 },
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.testTag("form_save_button")
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("form_save_button")
             ) {
                 Text(if (isEdit) "Save Changes" else "Add Employee")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("form_cancel_button")
-            ) {
-                Text("Cancel")
             }
         }
     )
@@ -452,11 +475,11 @@ fun DepartureStatusDialog(
     } else {
         sabColors.statusTerminated
     }
+    val fieldColors = glassFieldColors()
 
-    AlertDialog(
+    SabGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
+        accentBorderColor = statusColor,
         title = {
             Text(
                 text = "Mark as ${targetStatus.label}",
@@ -464,7 +487,7 @@ fun DepartureStatusDialog(
                 color = statusColor
             )
         },
-        text = {
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "$employeeName's complete profile will be preserved and moved to Former Employees.",
@@ -477,7 +500,8 @@ fun DepartureStatusDialog(
                     onValueChange = { leavingDate = it },
                     label = { Text("Leaving Date") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     trailingIcon = {
                         IconButton(onClick = { leavingDate = todayIsoDate() }) {
                             Icon(Icons.Outlined.Today, contentDescription = "Today")
@@ -495,14 +519,21 @@ fun DepartureStatusDialog(
                     placeholder = { Text("Reason or handover notes") },
                     minLines = 2,
                     maxLines = 4,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("departure_remarks_input")
                 )
             }
         },
-        confirmButton = {
+        actions = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Cancel")
+            }
             Button(
                 onClick = { onConfirm(leavingDate, departureRemarks) },
                 shape = RoundedCornerShape(12.dp),
@@ -510,14 +541,11 @@ fun DepartureStatusDialog(
                     containerColor = statusColor,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier.testTag("departure_confirm_button")
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("departure_confirm_button")
             ) {
                 Text("Confirm ${targetStatus.label}")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
             }
         }
     )
@@ -531,17 +559,16 @@ fun ImportPreviewDialog(
     onDismiss: () -> Unit
 ) {
     val sabColors = SabTheme.colors
-    AlertDialog(
+    SabGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
                 text = "Import ${preview.formatLabel}",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
-        text = {
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Validated ${preview.candidates.size} employee record(s)" +
@@ -577,29 +604,32 @@ fun ImportPreviewDialog(
                 )
             }
         },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onReplaceAll,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
-                    modifier = Modifier.testTag("import_replace_button")
-                ) {
-                    Text("Replace")
-                }
-                Button(
-                    onClick = onMergeSkipDuplicates,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = sabColors.accent),
-                    modifier = Modifier.testTag("import_merge_button")
-                ) {
-                    Text("Merge")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
+        actions = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
                 Text("Cancel")
+            }
+            OutlinedButton(
+                onClick = onReplaceAll,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = sabColors.statusTerminated),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("import_replace_button")
+            ) {
+                Text("Replace")
+            }
+            Button(
+                onClick = onMergeSkipDuplicates,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = sabColors.accent),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("import_merge_button")
+            ) {
+                Text("Merge")
             }
         }
     )
@@ -611,18 +641,18 @@ fun PasteRosterDialog(
     onDismiss: () -> Unit
 ) {
     var rawText by remember { mutableStateOf("") }
+    val fieldColors = glassFieldColors()
 
-    AlertDialog(
+    SabGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
                 text = "Paste CSV or JSON Roster",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
-        text = {
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Paste CSV lines (Employee ID, Full Name, Designation, Department) or a JSON array. Duplicate IDs are automatically prevented.",
@@ -636,26 +666,30 @@ fun PasteRosterDialog(
                     placeholder = { Text("5201,John Doe,Operator,Electroplating") },
                     minLines = 5,
                     maxLines = 8,
-                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("paste_roster_input")
                 )
             }
         },
-        confirmButton = {
+        actions = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Cancel")
+            }
             Button(
                 onClick = { onImportText(rawText) },
                 enabled = rawText.isNotBlank(),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.testTag("paste_roster_confirm_button")
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("paste_roster_confirm_button")
             ) {
                 Text("Preview Import")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
             }
         }
     )

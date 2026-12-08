@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.theme.SabMonoBadgeStyle
 import com.example.ui.theme.SabTheme
 import kotlinx.coroutines.delay
 
@@ -47,19 +48,19 @@ fun SplashScreen(
 
     val contentAlpha by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "splash_alpha"
     )
 
     val progress by animateFloatAsState(
-        targetValue = if (started) 1f else 0.12f,
-        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        targetValue = if (started) 1f else 0.14f,
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
         label = "splash_progress"
     )
 
     LaunchedEffect(Unit) {
         started = true
-        delay(680L)
+        delay(540L)
         onFinished()
     }
 
@@ -75,35 +76,35 @@ fun SplashScreen(
             verticalArrangement = Arrangement.Center
         ) {
             LiquidGlassCard(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(24.dp),
                 elevated = true,
-                accentBorderColor = sabColors.accent
+                accentBorderColor = sabColors.silver.copy(alpha = 0.5f)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_launcher_art_1796179028768),
-                    contentDescription = "SAB Electroplaters Emblem",
+                    contentDescription = "Electroplating SAB Emblem",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .padding(10.dp)
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .size(76.dp)
+                        .clip(RoundedCornerShape(16.dp))
                 )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "SAB ELECTROPLATERS",
+                text = "Electroplating SAB",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "ELECTROPLATER DIRECTORY",
-                style = MaterialTheme.typography.labelMedium,
+                text = "EMPLOYEE DIRECTORY",
+                style = SabMonoBadgeStyle,
                 color = sabColors.accentSoft
             )
 
@@ -115,8 +116,8 @@ fun SplashScreen(
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 strokeCap = StrokeCap.Round,
                 modifier = Modifier
-                    .width(150.dp)
-                    .height(4.dp)
+                    .width(132.dp)
+                    .height(3.dp)
             )
         }
     }

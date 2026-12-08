@@ -8,12 +8,18 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.EmployeeEntity
+import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.StatusHistoryEntity
 
 @Database(
-    entities = [EmployeeEntity::class, StatusHistoryEntity::class, PendingPhotoSyncEntity::class],
-    version = 3,
+    entities = [
+        EmployeeEntity::class,
+        StatusHistoryEntity::class,
+        PendingPhotoSyncEntity::class,
+        PendingEmployeeSyncEntity::class
+    ],
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(EmployeeConverters::class)
@@ -70,6 +76,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `employee_sync_queue` (
+                        `employeeId` TEXT NOT NULL,
+                        `action` TEXT NOT NULL,
+                        `attemptCount` INTEGER NOT NULL,
+                        `lastError` TEXT,
+                        `enqueuedAt` INTEGER NOT NULL,
+                        `lastAttemptAt` INTEGER,
+                        PRIMARY KEY(`employeeId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -77,7 +101,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "sab_electroplaters_directory.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -8,13 +8,17 @@ import com.example.data.local.BulkPhotoUpdateTuple
 import com.example.data.local.EmployeeDao
 import com.example.data.local.InitialEmployeeSeed
 import com.example.data.model.EmployeeEntity
+import com.example.data.model.EmployeeSyncAction
 import com.example.data.model.EmploymentStatus
+import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncAction
 import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
 import com.example.data.remote.HttpUrlConnectionSupabaseClient
+import com.example.data.remote.HttpUrlConnectionSupabaseEmployeeClient
 import com.example.data.remote.SupabaseConfig
+import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabasePhotoTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -75,15 +79,24 @@ data class BulkPhotoImportResult(
 class EmployeeRepository(
     private val context: Context,
     private val employeeDao: EmployeeDao,
-    private val supabaseClient: SupabasePhotoTransport = HttpUrlConnectionSupabaseClient()
+    private val supabaseClient: SupabasePhotoTransport = HttpUrlConnectionSupabaseClient(),
+    private val supabaseEmployeeClient: SupabaseEmployeeTransport = HttpUrlConnectionSupabaseEmployeeClient()
 ) {
     val allEmployees: Flow<List<EmployeeEntity>> = employeeDao.getAllEmployees()
     val pendingPhotoSyncs: Flow<List<PendingPhotoSyncEntity>> = employeeDao.observePendingPhotoSyncs()
+    val pendingEmployeeSyncs: Flow<List<PendingEmployeeSyncEntity>> = employeeDao.observePendingEmployeeSyncs()
 
     private val photoSyncEngine = PhotoSyncEngine(
         employeeDao = employeeDao,
         supabase = supabaseClient,
         photoDirProvider = { photoStorageDir() },
+        isOnline = { isNetworkConnected() }
+    )
+
+    private val cloudSyncEngine = EmployeeCloudSyncEngine(
+        employeeDao = employeeDao,
+        transport = supabaseEmployeeClient,
+        photoTransport = supabaseClient,
         isOnline = { isNetworkConnected() }
     )
 
@@ -733,6 +746,18 @@ class EmployeeRepository(
         photoSyncEngine.recoverPhotosFromSupabase()
     }
 
+    suspend fun syncDirectoryWithSupabase(isInitialInstallPull: Boolean = false): CloudDirectorySyncReport =
+        withContext(Dispatchers.IO) {
+            if (isNetworkConnected() && supabaseClient.isConfigured()) {
+                photoSyncEngine.syncPendingPhotos()
+            }
+            val report = cloudSyncEngine.syncWithSupabase(isInitialInstallPull = isInitialInstallPull)
+            if (report.schemaHealthy && !report.isOffline && report.isConfigured) {
+                photoSyncEngine.recoverPhotosFromSupabase()
+            }
+            report
+        }
+
     private fun backupStorageDir(): File {
         return File(context.filesDir, "backups").apply {
             if (!exists()) mkdirs()
@@ -831,6 +856,15 @@ class EmployeeRepository(
                     toUpdate = plan.toUpdate,
                     historyEntries = plan.historyToInsert
                 )
+                if (overwriteConflicts) {
+                    val syncNow = System.currentTimeMillis()
+                    val queueItems = (plan.toInsert.map { it.employeeId } + plan.toUpdate.map { it.employeeId })
+                        .distinct()
+                        .map { PendingEmployeeSyncEntity(it, EmployeeSyncAction.UPSERT, enqueuedAt = syncNow) }
+                    if (queueItems.isNotEmpty()) {
+                        employeeDao.upsertPendingEmployeeSyncBatch(queueItems)
+                    }
+                }
             }
             val finalCount = employeeDao.getAllEmployeesOnce().size
             val report = VerifiedRosterSyncReport(
@@ -958,6 +992,12 @@ class EmployeeRepository(
                 }
 
                 employeeDao.replaceAllAtomic(preparedEmployees, validHistory)
+                val syncNow = System.currentTimeMillis()
+                employeeDao.upsertPendingEmployeeSyncBatch(
+                    preparedEmployees.map {
+                        PendingEmployeeSyncEntity(it.employeeId, EmployeeSyncAction.UPSERT, enqueuedAt = syncNow)
+                    }
+                )
                 pruneOrphanPhotoFilesInternal(preparedEmployees.mapNotNull { it.photoPath }.toSet())
 
                 ImportExecutionResult.Success(
@@ -1005,6 +1045,12 @@ class EmployeeRepository(
 
                 if (toInsert.isNotEmpty()) {
                     employeeDao.insertBatchWithHistory(toInsert, historyToInsert)
+                    val syncNow = System.currentTimeMillis()
+                    employeeDao.upsertPendingEmployeeSyncBatch(
+                        toInsert.map {
+                            PendingEmployeeSyncEntity(it.employeeId, EmployeeSyncAction.UPSERT, enqueuedAt = syncNow)
+                        }
+                    )
                 }
 
                 ImportExecutionResult.Success(

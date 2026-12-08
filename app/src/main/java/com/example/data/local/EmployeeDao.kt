@@ -7,6 +7,8 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.example.data.model.EmployeeEntity
+import com.example.data.model.EmployeeSyncAction
+import com.example.data.model.PendingEmployeeSyncEntity
 import com.example.data.model.PendingPhotoSyncEntity
 import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.StatusHistoryEntity
@@ -120,6 +122,28 @@ interface EmployeeDao {
     @Query("UPDATE photo_sync_queue SET employeeId = :newId WHERE employeeId = :oldId")
     suspend fun renamePendingSyncEmployeeId(oldId: String, newId: String)
 
+    // Pending employee PostgreSQL sync queue queries
+    @Query("SELECT * FROM employee_sync_queue ORDER BY enqueuedAt ASC")
+    fun observePendingEmployeeSyncs(): Flow<List<PendingEmployeeSyncEntity>>
+
+    @Query("SELECT * FROM employee_sync_queue ORDER BY enqueuedAt ASC")
+    suspend fun getPendingEmployeeSyncsOnce(): List<PendingEmployeeSyncEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPendingEmployeeSync(item: PendingEmployeeSyncEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPendingEmployeeSyncBatch(items: List<PendingEmployeeSyncEntity>)
+
+    @Query("DELETE FROM employee_sync_queue WHERE employeeId = :employeeId")
+    suspend fun deletePendingEmployeeSync(employeeId: String)
+
+    @Query("DELETE FROM employee_sync_queue")
+    suspend fun deleteAllPendingEmployeeSyncs()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEmployeesReplace(employees: List<EmployeeEntity>)
+
     @Transaction
     suspend fun addEmployeeWithHistory(
         employee: EmployeeEntity,
@@ -131,6 +155,13 @@ interface EmployeeDao {
         if (pendingPhotoSync != null) {
             upsertPendingPhotoSync(pendingPhotoSync)
         }
+        upsertPendingEmployeeSync(
+            PendingEmployeeSyncEntity(
+                employeeId = employee.employeeId,
+                action = EmployeeSyncAction.UPSERT,
+                enqueuedAt = employee.updatedAt
+            )
+        )
     }
 
     @Query("UPDATE employees SET employeeId = :newId WHERE employeeId = :oldId")
@@ -150,6 +181,13 @@ interface EmployeeDao {
             renameEmployeePrimaryKey(originalEmployeeId, updatedEmployee.employeeId)
             renameStatusHistoryEmployeeId(originalEmployeeId, updatedEmployee.employeeId)
             renamePendingSyncEmployeeId(originalEmployeeId, updatedEmployee.employeeId)
+            upsertPendingEmployeeSync(
+                PendingEmployeeSyncEntity(
+                    employeeId = originalEmployeeId,
+                    action = EmployeeSyncAction.DELETE,
+                    enqueuedAt = updatedEmployee.updatedAt
+                )
+            )
         }
         updateEmployee(updatedEmployee)
         if (statusHistoryEntry != null) {
@@ -158,6 +196,13 @@ interface EmployeeDao {
         if (pendingPhotoSync != null) {
             upsertPendingPhotoSync(pendingPhotoSync)
         }
+        upsertPendingEmployeeSync(
+            PendingEmployeeSyncEntity(
+                employeeId = updatedEmployee.employeeId,
+                action = EmployeeSyncAction.UPSERT,
+                enqueuedAt = updatedEmployee.updatedAt
+            )
+        )
     }
 
     @Transaction
@@ -167,6 +212,13 @@ interface EmployeeDao {
     ) {
         updateEmployee(updatedEmployee)
         insertStatusHistory(historyEntry)
+        upsertPendingEmployeeSync(
+            PendingEmployeeSyncEntity(
+                employeeId = updatedEmployee.employeeId,
+                action = EmployeeSyncAction.UPSERT,
+                enqueuedAt = updatedEmployee.updatedAt
+            )
+        )
     }
 
     @Transaction
@@ -192,6 +244,13 @@ interface EmployeeDao {
         if (pendingPhotoSync != null) {
             upsertPendingPhotoSync(pendingPhotoSync)
         }
+        upsertPendingEmployeeSync(
+            PendingEmployeeSyncEntity(
+                employeeId = employeeId,
+                action = EmployeeSyncAction.UPSERT,
+                enqueuedAt = updatedAt
+            )
+        )
     }
 
     @Transaction
@@ -212,6 +271,17 @@ interface EmployeeDao {
         }
         if (syncItems.isNotEmpty()) {
             upsertPendingPhotoSyncBatch(syncItems)
+        }
+        if (updates.isNotEmpty()) {
+            upsertPendingEmployeeSyncBatch(
+                updates.map { u ->
+                    PendingEmployeeSyncEntity(
+                        employeeId = u.employeeId,
+                        action = EmployeeSyncAction.UPSERT,
+                        enqueuedAt = u.updatedAt
+                    )
+                }
+            )
         }
     }
 
@@ -270,6 +340,13 @@ interface EmployeeDao {
         deletePendingPhotoSync(employeeId)
         deleteStatusHistoryForEmployee(employeeId)
         deleteEmployeeById(employeeId)
+        upsertPendingEmployeeSync(
+            PendingEmployeeSyncEntity(
+                employeeId = employeeId,
+                action = EmployeeSyncAction.DELETE,
+                enqueuedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     @Query(
@@ -317,7 +394,21 @@ interface EmployeeDao {
     }
 
     @Transaction
+    suspend fun applyRemoteCloudPullAtomic(
+        upserts: List<EmployeeEntity>,
+        historyToInsert: List<StatusHistoryEntity>
+    ) {
+        if (upserts.isNotEmpty()) {
+            upsertEmployeesReplace(upserts)
+        }
+        if (historyToInsert.isNotEmpty()) {
+            insertStatusHistoryBatch(historyToInsert)
+        }
+    }
+
+    @Transaction
     suspend fun deleteAllWithHistory() {
+        deleteAllPendingEmployeeSyncs()
         deleteAllPendingPhotoSyncs()
         deleteAllStatusHistory()
         deleteAllEmployees()

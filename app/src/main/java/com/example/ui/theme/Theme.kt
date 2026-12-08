@@ -32,6 +32,7 @@ data class SabSemanticColors(
     val accent: Color,
     val accentSoft: Color,
     val accentContainer: Color,
+    val silver: Color,
     val glassTop: Color,
     val glassBottom: Color,
     val glassElevatedTop: Color,
@@ -56,6 +57,7 @@ private val DarkSemanticColors = SabSemanticColors(
     accent = ElectricBlue,
     accentSoft = ElectricBlueBright,
     accentContainer = ElectricBlueContainerDark,
+    silver = DarkSilverText,
     glassTop = DarkGlassTop,
     glassBottom = DarkGlassBottom,
     glassElevatedTop = DarkGlassElevatedTop,
@@ -80,6 +82,7 @@ private val LightSemanticColors = SabSemanticColors(
     accent = ProBlue,
     accentSoft = ProBlueVibrant,
     accentContainer = LightBlueContainer,
+    silver = LightSilverText,
     glassTop = LightGlassTop,
     glassBottom = LightGlassBottom,
     glassElevatedTop = LightGlassElevatedTop,
@@ -173,10 +176,10 @@ private val SabLightColorScheme = lightColorScheme(
 )
 
 val SabShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(26.dp)
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
