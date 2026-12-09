@@ -7,6 +7,7 @@ import android.net.Uri
 import com.example.data.local.BulkPhotoUpdateTuple
 import com.example.data.local.EmployeeDao
 import com.example.data.local.InitialEmployeeSeed
+import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmployeeSyncAction
 import com.example.data.model.EmploymentStatus
@@ -23,13 +24,18 @@ import com.example.data.remote.HttpUrlConnectionSupabaseClient
 import com.example.data.remote.HttpUrlConnectionSupabaseEmployeeClient
 import com.example.data.remote.OwnerAuthResult
 import com.example.data.remote.OwnerSession
+import com.example.data.remote.PostgresChangeEvent
+import com.example.data.remote.RealtimeConnectionState
 import com.example.data.remote.SupabaseAuthTransport
 import com.example.data.remote.SupabaseConfig
 import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabasePhotoTransport
+import com.example.data.remote.SupabaseRealtimeClient
 import com.example.data.remote.SupabaseSectionProfileRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import coil.imageLoader
@@ -39,6 +45,7 @@ import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 data class StorageCacheStats(
     val coilCacheBytes: Long = 0L,
@@ -125,6 +132,11 @@ class EmployeeRepository(
     val sectionProfiles: Flow<List<SectionProfileEntity>> = employeeDao.observeSectionProfiles()
     val recentStatusChanges: Flow<List<StatusHistoryEntity>> = employeeDao.observeRecentStatusChanges(12)
 
+    private val recentlyPushedTimestamps = ConcurrentHashMap<String, Long>()
+    private val realtimeClient = SupabaseRealtimeClient()
+    val realtimeConnectionState: StateFlow<RealtimeConnectionState> = realtimeClient.connectionState
+    val realtimeEvents: SharedFlow<PostgresChangeEvent> = realtimeClient.events
+
     private val photoSyncEngine = PhotoSyncEngine(
         employeeDao = employeeDao,
         supabase = supabaseClient,
@@ -140,6 +152,22 @@ class EmployeeRepository(
         isOnline = { isNetworkConnected() },
         canWriteToCloud = { cachedOwnerSession != null }
     )
+
+    fun startRealtime() {
+        realtimeClient.start { cachedOwnerSession?.accessToken }
+    }
+
+    fun stopRealtime() {
+        realtimeClient.stop()
+    }
+
+    suspend fun applyRealtimeEvent(event: PostgresChangeEvent): RealtimeApplyOutcome =
+        withContext(Dispatchers.IO) {
+            cloudSyncEngine.applyRealtimeEvent(
+                event = event,
+                recentlyPushedAt = { key -> recentlyPushedTimestamps[key] }
+            )
+        }
 
     fun observeEmployee(employeeId: String): Flow<EmployeeEntity?> =
         employeeDao.observeEmployeeById(employeeId)
@@ -256,7 +284,11 @@ class EmployeeRepository(
     fun isSupabaseConfigured(): Boolean = supabaseClient.isConfigured()
 
     fun updateOwnerSession(session: OwnerSession?) {
+        val changed = cachedOwnerSession?.accessToken != session?.accessToken
         cachedOwnerSession = session
+        if (changed && session != null) {
+            realtimeClient.updateAccessToken(session.accessToken)
+        }
     }
 
     fun isOwnerSignedIn(): Boolean = cachedOwnerSession != null
@@ -1062,6 +1094,14 @@ class EmployeeRepository(
             isInitialInstallPull = isInitialInstallPull,
             photoSyncSummary = photoUploadSummary,
             precheckedHealth = health,
+            onCloudWriteCommitted = { keys ->
+                val stamp = System.currentTimeMillis()
+                keys.forEach { key -> recentlyPushedTimestamps[key] = stamp }
+                if (recentlyPushedTimestamps.size > 400) {
+                    val cutoff = stamp - 15_000L
+                    recentlyPushedTimestamps.entries.removeIf { it.value < cutoff }
+                }
+            },
             onProgress = onProgress
         )
 
@@ -1503,6 +1543,34 @@ class EmployeeRepository(
             return dest.absolutePath
         }
         return emp.photoPath?.takeIf { File(it).exists() }
+    }
+
+    suspend fun importExcelEmployees(
+        candidates: List<EmployeeEntity>
+    ): ImportExecutionResult = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val normalizedCandidates = candidates.map { emp ->
+            emp.copy(
+                department = Department.fromStorageOrAlias(emp.department).displayName,
+                createdAt = now,
+                updatedAt = now
+            )
+        }
+        val history = normalizedCandidates.map { emp ->
+            StatusHistoryEntity(
+                employeeId = emp.employeeId.trim(),
+                previousStatus = null,
+                newStatus = emp.status,
+                effectiveDate = emp.joiningDate.trim().ifBlank { todayIso() },
+                remarks = emp.remarks.ifBlank { "Imported from Excel (${emp.department})" },
+                changedAt = now
+            )
+        }
+        importEmployees(
+            candidates = normalizedCandidates,
+            historyCandidates = history,
+            replaceExistingDatabase = false
+        )
     }
 
     private fun todayIso(): String =

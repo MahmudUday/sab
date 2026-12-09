@@ -308,5 +308,33 @@ CREATE POLICY sab_employee_photos_storage_delete ON storage.objects
     FOR DELETE TO authenticated
     USING (bucket_id = 'employee-photos' AND public.is_directory_owner());
 
--- 8. Reload PostgREST schema cache immediately
+-- 8. Enable Supabase Realtime live updates across devices (safe & idempotent)
+ALTER TABLE public.employees REPLICA IDENTITY FULL;
+ALTER TABLE public.employee_photos REPLICA IDENTITY FULL;
+ALTER TABLE public.status_history REPLICA IDENTITY FULL;
+ALTER TABLE public.section_profiles REPLICA IDENTITY FULL;
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+        BEGIN
+            ALTER PUBLICATION supabase_realtime ADD TABLE public.employees;
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END;
+        BEGIN
+            ALTER PUBLICATION supabase_realtime ADD TABLE public.employee_photos;
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END;
+        BEGIN
+            ALTER PUBLICATION supabase_realtime ADD TABLE public.status_history;
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END;
+        BEGIN
+            ALTER PUBLICATION supabase_realtime ADD TABLE public.section_profiles;
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END;
+    END IF;
+END $$;
+
+-- 9. Reload PostgREST schema cache immediately
 NOTIFY pgrst, 'reload schema';

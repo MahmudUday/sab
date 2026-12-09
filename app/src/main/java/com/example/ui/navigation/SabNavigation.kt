@@ -96,6 +96,7 @@ import com.example.ui.components.BulkPhotoImportDialog
 import com.example.ui.components.BulkPhotoSourceChooserDialog
 import com.example.ui.components.CloudDirectorySyncDialog
 import com.example.ui.components.EmployeeFormDialog
+import com.example.ui.components.ExcelImportDialog
 import com.example.ui.components.ImportPreviewDialog
 import com.example.ui.components.OwnerSignInDialog
 import com.example.ui.components.PasteRosterDialog
@@ -110,6 +111,7 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.BulkPhotoImportUiState
 import com.example.ui.viewmodel.DirectoryViewModel
+import com.example.ui.viewmodel.ExcelImportUiState
 import com.example.ui.viewmodel.ImportSourceFormat
 import com.example.ui.viewmodel.UiFeedbackEvent
 import java.text.SimpleDateFormat
@@ -155,6 +157,7 @@ fun SabAppRoot(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val importPreview by viewModel.importPreviewState.collectAsStateWithLifecycle()
     val bulkPhotoState by viewModel.bulkPhotoImportState.collectAsStateWithLifecycle()
+    val excelImportState by viewModel.excelImportState.collectAsStateWithLifecycle()
     val verifiedSyncReport by viewModel.verifiedSyncReport.collectAsStateWithLifecycle()
     val cloudSyncReport by viewModel.cloudSyncReport.collectAsStateWithLifecycle()
     val cloudSyncProgress by viewModel.cloudSyncProgress.collectAsStateWithLifecycle()
@@ -215,6 +218,14 @@ fun SabAppRoot(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { viewModel.prepareImportFromUri(it, ImportSourceFormat.CSV) } }
 
+    val excelImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.prepareExcelImportFromUri(it) } }
+
+    val excelTemplateExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri -> uri?.let { viewModel.exportExcelTemplateToUri(it) } }
+
     val bulkMultiPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -245,6 +256,16 @@ fun SabAppRoot(
         }
     }
 
+    fun navigateTopLevel(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
@@ -259,10 +280,14 @@ fun SabAppRoot(
                     formError = null
                     showEmployeeForm = false
                     editingEmployee = null
-                    // If an employee ID was renamed while viewing their profile, switch route seamlessly
-                    if (event.renamedFromId != null &&
+                    if (event.isNewEmployee && event.department.isNotBlank()) {
+                        viewModel.clearAllFilters()
+                        viewModel.setDepartmentFilter(event.department)
+                        navigateTopLevel(ROUTE_DIRECTORY)
+                    } else if (event.renamedFromId != null &&
                         navController.currentBackStackEntry?.destination?.route == ROUTE_PROFILE
                     ) {
+                        // If an employee ID was renamed while viewing their profile, switch route seamlessly
                         val currentSource = navController.currentBackStackEntry?.arguments?.getString("source") ?: "all"
                         navController.popBackStack()
                         navController.navigate(buildProfileRoute(event.savedId, currentSource)) {
@@ -288,23 +313,26 @@ fun SabAppRoot(
         currentDestination?.hierarchy?.any { it.route == dest.route } == true
     }
 
-    fun navigateTopLevel(route: String) {
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
+    LaunchedEffect(uiState.isManagementMode) {
+        if (!uiState.isManagementMode) {
+            showEmployeeForm = false
+            editingEmployee = null
+            formError = null
+            showPasteRosterDialog = false
+            showBulkPhotoSourceChooser = false
+            showVerifiedSyncReportDialog = false
         }
     }
 
     fun openEditDialog(employee: EmployeeEntity) {
+        if (!uiState.isOwnerSignedIn || !uiState.isManagementMode) return
         editingEmployee = employee
         formError = null
         showEmployeeForm = true
     }
 
     fun openAddDialog() {
+        if (!uiState.isOwnerSignedIn || !uiState.isManagementMode) return
         editingEmployee = null
         formError = null
         showEmployeeForm = true
@@ -462,6 +490,7 @@ fun SabAppRoot(
                                 onSearchQueryChange = viewModel::updateSearchQuery,
                                 onStatusFilterChange = viewModel::setStatusFilter,
                                 onDesignationFilterChange = viewModel::setDesignationFilter,
+                                onDepartmentFilterChange = viewModel::setDepartmentFilter,
                                 onClearFilters = viewModel::clearAllFilters,
                                 onEmployeeClick = { empId ->
                                     navController.navigate(buildProfileRoute(empId, "directory"))
@@ -483,6 +512,11 @@ fun SabAppRoot(
                                 onNavigateToDirectoryWithDesignation = { designation ->
                                     viewModel.clearAllFilters()
                                     viewModel.setDesignationFilter(designation)
+                                    navigateTopLevel(ROUTE_DIRECTORY)
+                                },
+                                onNavigateToDirectoryWithDepartment = { department ->
+                                    viewModel.clearAllFilters()
+                                    viewModel.setDepartmentFilter(department)
                                     navigateTopLevel(ROUTE_DIRECTORY)
                                 },
                                 onNavigateToSections = { navigateTopLevel(ROUTE_SECTIONS) },
@@ -547,6 +581,20 @@ fun SabAppRoot(
                                 onBackupReminderDaysChange = viewModel::setBackupReminderDays,
                                 onAddEmployeeClick = ::openAddDialog,
                                 onBulkImportPhotosClick = { showBulkPhotoSourceChooser = true },
+                                onImportExcelClick = {
+                                    excelImportLauncher.launch(
+                                        arrayOf(
+                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                            "application/vnd.ms-excel",
+                                            "text/csv",
+                                            "application/octet-stream",
+                                            "*/*"
+                                        )
+                                    )
+                                },
+                                onDownloadExcelTemplateClick = {
+                                    excelTemplateExportLauncher.launch("sab_employee_template.xlsx")
+                                },
                                 onOpenVerifiedSyncReportClick = { showVerifiedSyncReportDialog = true },
                                 onOpenCloudDirectorySyncClick = {
                                     showCloudDirectorySyncDialog = true
@@ -625,6 +673,8 @@ fun SabAppRoot(
                                 fallbackEmployee = fallbackEmployee,
                                 statusHistoryProvider = viewModel::observeStatusHistory,
                                 isManagementMode = uiState.isManagementMode,
+                                syncPendingEmployeeIds = uiState.syncPendingEmployeeIds,
+                                syncFailedEmployeeIds = uiState.syncFailedEmployeeIds,
                                 onBack = { navController.popBackStack() },
                                 onPrefetchAdjacent = { list ->
                                     viewModel.prefetchEmployeePhotos(context, list)
@@ -729,6 +779,16 @@ fun SabAppRoot(
         )
     }
 
+    if (excelImportState !is ExcelImportUiState.Idle) {
+        ExcelImportDialog(
+            state = excelImportState,
+            onUpdateRow = viewModel::updateExcelImportRow,
+            onRemoveRow = viewModel::removeExcelImportRow,
+            onConfirmImport = viewModel::confirmExcelImport,
+            onDismiss = viewModel::dismissExcelImport
+        )
+    }
+
     if (showVerifiedSyncReportDialog) {
         VerifiedRosterSyncDialog(
             report = verifiedSyncReport,
@@ -750,6 +810,7 @@ fun SabAppRoot(
             pendingEmployeeCount = uiState.pendingEmployeeSyncCount,
             pendingPhotoCount = uiState.pendingPhotoSyncCount,
             isOwnerSignedIn = uiState.isOwnerSignedIn,
+            isAdminLoginRevealed = uiState.isAdminLoginRevealed,
             onOpenOwnerSignIn = {
                 showCloudDirectorySyncDialog = false
                 viewModel.requestOwnerSignIn("Sign in as the Supabase Owner to upload queued local records and photos.")

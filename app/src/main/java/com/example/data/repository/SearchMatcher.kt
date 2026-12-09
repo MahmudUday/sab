@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import java.text.Normalizer
@@ -43,7 +44,8 @@ object SearchMatcher {
         val idNorm = normalizeForSearch(employee.employeeId)
         val nameNorm = normalizeForSearch(employee.fullName)
         val desigNorm = normalizeForSearch(employee.designation)
-        val deptNorm = normalizeForSearch(employee.department)
+        val deptRawNorm = normalizeForSearch(employee.department)
+        val deptCanonicalNorm = normalizeForSearch(Department.normalizeForDisplay(employee.department))
         val phoneNorm = normalizeForSearch(employee.contactNumber)
 
         return queryTokens.all { token ->
@@ -52,7 +54,8 @@ object SearchMatcher {
                 (asciiToken != token && idNorm.contains(asciiToken)) ||
                 nameNorm.contains(token) ||
                 desigNorm.contains(token) ||
-                deptNorm.contains(token) ||
+                deptRawNorm.contains(token) ||
+                deptCanonicalNorm.contains(token) ||
                 (phoneNorm.isNotEmpty() && (phoneNorm.contains(token) ||
                     (asciiToken != token && phoneNorm.contains(asciiToken))))
         }
@@ -62,17 +65,22 @@ object SearchMatcher {
         employees: List<EmployeeEntity>,
         query: String,
         statusFilter: EmploymentStatus?,
-        designationFilter: String?
+        designationFilter: String?,
+        departmentFilter: String? = null
     ): List<EmployeeEntity> {
         val tokens = tokenizeQuery(query)
         val normalizedDesigFilter = designationFilter?.let { normalizeForSearch(it) }
+        val normalizedDeptFilter = departmentFilter?.takeIf { it.isNotBlank() }
+            ?.let { Department.fromStorageOrAlias(it) }
 
         return employees.filter { emp ->
             val matchesQuery = matchesEmployee(emp, tokens)
             val matchesStatus = statusFilter == null || emp.status == statusFilter
             val matchesDesignation = normalizedDesigFilter == null ||
                 normalizeForSearch(emp.designation) == normalizedDesigFilter
-            matchesQuery && matchesStatus && matchesDesignation
+            val matchesDepartment = normalizedDeptFilter == null ||
+                Department.fromStorageOrAlias(emp.department) == normalizedDeptFilter
+            matchesQuery && matchesStatus && matchesDesignation && matchesDepartment
         }.sortedWith(
             compareBy<EmployeeEntity> {
                 when (it.status) {

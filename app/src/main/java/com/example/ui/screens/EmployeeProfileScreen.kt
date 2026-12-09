@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.data.model.PhotoSyncStatus
@@ -91,6 +92,8 @@ fun EmployeeProfileScreen(
     fallbackEmployee: EmployeeEntity?,
     statusHistoryProvider: (String) -> StateFlow<List<StatusHistoryEntity>>,
     isManagementMode: Boolean,
+    syncPendingEmployeeIds: Set<String> = emptySet(),
+    syncFailedEmployeeIds: Set<String> = emptySet(),
     onBack: () -> Unit,
     onPrefetchAdjacent: (List<EmployeeEntity>) -> Unit,
     onEditClick: (EmployeeEntity) -> Unit,
@@ -286,6 +289,8 @@ fun EmployeeProfileScreen(
                     employee = pageEmployee,
                     statusHistory = statusHistory,
                     isManagementMode = isManagementMode,
+                    isSyncPending = pageEmployee.employeeId in syncPendingEmployeeIds,
+                    isSyncFailed = pageEmployee.employeeId in syncFailedEmployeeIds,
                     onPickPhoto = { target ->
                         activePhotoTarget = target
                         photoPicker.launch(
@@ -353,6 +358,8 @@ private fun EmployeeProfilePageContent(
     employee: EmployeeEntity,
     statusHistory: List<StatusHistoryEntity>,
     isManagementMode: Boolean,
+    isSyncPending: Boolean,
+    isSyncFailed: Boolean,
     onPickPhoto: (EmployeeEntity) -> Unit,
     onRemovePhoto: (EmployeeEntity) -> Unit,
     onEditClick: (EmployeeEntity) -> Unit,
@@ -423,6 +430,23 @@ private fun EmployeeProfilePageContent(
 
                     StatusBadge(status = employee.status)
 
+                    if (isSyncFailed || isSyncPending) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val badgeTint = if (isSyncFailed) sabColors.statusTerminated else sabColors.verificationAmber
+                        val badgeText = if (isSyncFailed) "CLOUD SYNC FAILED — WILL RETRY" else "CLOUD SYNC PENDING"
+                        Surface(
+                            color = badgeTint.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = SabNumericBadgeStyle,
+                                color = badgeTint,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
                     if (isManagementMode && employee.photoSyncStatus != PhotoSyncStatus.NONE) {
                         Spacer(modifier = Modifier.height(8.dp))
                         val (syncLabel, syncTint) = when (employee.photoSyncStatus) {
@@ -486,7 +510,7 @@ private fun EmployeeProfilePageContent(
             }
         }
 
-        if (employee.needsVerification) {
+        if (isManagementMode && employee.needsVerification) {
             item(key = "verification") {
                 LiquidGlassCard(
                     shape = MaterialTheme.shapes.medium,
@@ -543,7 +567,7 @@ private fun EmployeeProfilePageContent(
                     ProfileDetailRow(
                         icon = Icons.Outlined.Storefront,
                         label = "Department",
-                        value = employee.department.ifBlank { "Not specified" }
+                        value = Department.normalizeForDisplay(employee.department)
                     )
                     ProfileDetailRow(
                         icon = Icons.Outlined.Event,

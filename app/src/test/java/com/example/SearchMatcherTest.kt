@@ -1,9 +1,11 @@
 package com.example
 
+import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.data.repository.SearchMatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SearchMatcherTest {
@@ -103,5 +105,38 @@ class SearchMatcherTest {
             designationFilter = "Operator"
         )
         assertEquals(listOf("381"), activeOperatorsOnly.map { it.employeeId })
+    }
+
+    @Test
+    fun filtersByCanonicalDepartmentAndMapsLegacyElectroplatingAlias() {
+        val employees = listOf(
+            employee("101", "Legacy Worker", department = "Electroplating"),
+            employee("102", "Plater Two", department = "Electroplaters"),
+            employee("201", "QC Lead", department = "QC"),
+            employee("301", "Dispatch Staff", department = "Receiver/Delivery")
+        )
+
+        val electroplaters = SearchMatcher.filterAndSort(
+            employees = employees,
+            query = "",
+            statusFilter = null,
+            designationFilter = null,
+            departmentFilter = Department.ELECTROPLATERS.displayName
+        )
+        assertEquals(listOf("101", "102"), electroplaters.map { it.employeeId })
+
+        val deliveryBySearch = SearchMatcher.filterAndSort(
+            employees = employees,
+            query = "delivery",
+            statusFilter = null,
+            designationFilter = null,
+            departmentFilter = null
+        )
+        assertEquals(listOf("301"), deliveryBySearch.map { it.employeeId })
+
+        assertEquals(7, Department.entries.size)
+        assertEquals(Department.ELECTROPLATERS, Department.fromStorageOrAlias("Electroplating"))
+        assertEquals(Department.RECEIVER_DELIVERY, Department.parseStrictForExcel("Receiver / Delivery"))
+        assertNull(Department.parseStrictForExcel("UnknownDept"))
     }
 }

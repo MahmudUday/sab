@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.ui.theme.SabNumericBadgeStyle
@@ -315,6 +316,8 @@ fun EmployeeRowCard(
     employee: EmployeeEntity,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isSyncPending: Boolean = false,
+    isSyncFailed: Boolean = false,
     onQuickEditClick: (() -> Unit)? = null,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
@@ -375,6 +378,33 @@ fun EmployeeRowCard(
                                 )
                             }
                         }
+                        if (isSyncFailed) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(sabColors.statusTerminatedContainer)
+                            ) {
+                                Text(
+                                    text = "SYNC FAILED",
+                                    style = SabNumericBadgeStyle,
+                                    color = sabColors.statusTerminated,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else if (isSyncPending) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(sabColors.verificationAmberContainer)
+                            ) {
+                                Text(
+                                    text = "PENDING",
+                                    style = SabNumericBadgeStyle,
+                                    color = sabColors.verificationAmber,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
 
                     Text(
@@ -386,8 +416,11 @@ fun EmployeeRowCard(
                         modifier = Modifier.padding(top = 4.dp)
                     )
 
-                    val subtitle = remember(employee.designation, employee.department) {
-                        listOf(employee.designation, employee.department)
+                    val canonicalDepartment = remember(employee.department) {
+                        Department.normalizeForDisplay(employee.department)
+                    }
+                    val subtitle = remember(employee.designation, canonicalDepartment) {
+                        listOf(employee.designation, canonicalDepartment)
                             .filter { it.isNotBlank() }
                             .joinToString(" • ")
                             .ifBlank { "No designation" }

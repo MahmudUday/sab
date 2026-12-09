@@ -12,6 +12,9 @@ import com.example.data.model.SectionProfileEntity
 import com.example.data.model.SectionSlot
 import com.example.data.model.StatusHistoryEntity
 import com.example.data.remote.OwnerSession
+import com.example.data.remote.PostgresChangeEvent
+import com.example.data.remote.RealtimeOperation
+import com.example.data.remote.RealtimeServerFrame
 import com.example.data.remote.RemotePhotoRecord
 import com.example.data.remote.SupabaseAuthJsonMapper
 import com.example.data.remote.SupabaseConfig
@@ -22,9 +25,11 @@ import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabaseHistoryRecord
 import com.example.data.remote.SupabasePayloadMapper
 import com.example.data.remote.SupabasePhotoTransport
+import com.example.data.remote.SupabaseRealtimeProtocol
 import com.example.data.remote.SupabaseSectionProfileRecord
 import com.example.data.remote.SupabaseTableProbe
 import com.example.data.repository.EmployeeCloudSyncEngine
+import com.example.data.repository.RealtimeApplyOutcome
 import com.example.data.repository.VerifiedRosterSyncEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -598,6 +603,85 @@ class SupabaseEmployeeSyncTest {
         val emp = fakeDao.getEmployeeById("237")!!
         assertEquals("https://supabase.test/storage/v1/object/public/employee-photos/employees/237/hash237.jpg", emp.remotePhotoUrl)
         assertEquals("Lin Ming", fakeDao.getSectionProfile("chinese_boss_01")?.fullName)
+    }
+
+    @Test
+    fun realtimeProtocolParsesFramesAndSyncEngineAppliesChangesWithEchoAndQueueGuards() = runBlocking {
+        val wsUrl = SupabaseRealtimeProtocol.buildWebSocketUrl(
+            baseUrl = "https://example.supabase.co/",
+            apiKey = "sb_publishable_abc"
+        )
+        assertEquals("wss://example.supabase.co/realtime/v1/websocket?apikey=sb_publishable_abc&vsn=1.0.0", wsUrl)
+
+        val joinJson = SupabaseRealtimeProtocol.buildJoinFrame(ref = "1", accessToken = "jwt-owner")
+        assertTrue(joinJson.contains("\"event\":\"phx_join\""))
+        assertTrue(joinJson.contains("\"access_token\":\"jwt-owner\""))
+
+        val insertFrame = SupabaseRealtimeProtocol.parseServerFrame(
+            """
+            {
+              "topic": "realtime:public",
+              "event": "postgres_changes",
+              "payload": {
+                "data": {
+                  "table": "employees",
+                  "type": "INSERT",
+                  "record": {
+                    "employee_id": "6101",
+                    "full_name": "Rahim Uddin",
+                    "designation": "QC Lead",
+                    "department": "QC",
+                    "status": "ACTIVE",
+                    "updated_at": 10000
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        ) as RealtimeServerFrame.PostgresChange
+
+        val engine = createEngine()
+        val now = System.currentTimeMillis()
+
+        // 1. Echo within 4s window is ignored
+        val echoOutcome = engine.applyRealtimeEvent(
+            event = insertFrame.event.copy(record = insertFrame.event.record + ("updated_at" to now)),
+            recentlyPushedAt = { key -> if (key == "6101") now else null }
+        )
+        assertEquals(RealtimeApplyOutcome.IGNORED_ECHO, echoOutcome)
+        assertNull(fakeDao.getEmployeeById("6101"))
+
+        // 2. Pending local edit protects local unsynced changes
+        fakeDao.upsertPendingEmployeeSync(PendingEmployeeSyncEntity("6101", EmployeeSyncAction.UPSERT))
+        val pendingOutcome = engine.applyRealtimeEvent(insertFrame.event)
+        assertEquals(RealtimeApplyOutcome.IGNORED_PENDING_LOCAL, pendingOutcome)
+        fakeDao.deletePendingEmployeeSync("6101")
+
+        // 3. Clean remote insert applies immediately to Room
+        val insertOutcome = engine.applyRealtimeEvent(insertFrame.event)
+        assertEquals(RealtimeApplyOutcome.APPLIED_UPSERT, insertOutcome)
+        val saved = fakeDao.getEmployeeById("6101")
+        assertNotNull(saved)
+        assertEquals("QC", saved?.department)
+
+        // 4. Remote delete removes local cache entry
+        val deleteOutcome = engine.applyRealtimeEvent(
+            PostgresChangeEvent(
+                table = "employees",
+                operation = RealtimeOperation.DELETE,
+                oldRecord = mapOf("employee_id" to "6101")
+            )
+        )
+        assertEquals(RealtimeApplyOutcome.APPLIED_DELETE, deleteOutcome)
+        assertNull(fakeDao.getEmployeeById("6101"))
+
+        // 5. Status history / employee_photos trigger full sync reconciliation
+        assertEquals(
+            RealtimeApplyOutcome.NEEDS_FULL_SYNC,
+            engine.applyRealtimeEvent(
+                PostgresChangeEvent(table = "status_history", operation = RealtimeOperation.INSERT)
+            )
+        )
     }
 
     private class FakeSupabaseEmployeeTransport : SupabaseEmployeeTransport {

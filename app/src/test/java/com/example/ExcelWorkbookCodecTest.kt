@@ -1,0 +1,90 @@
+package com.example
+
+import com.example.data.model.Department
+import com.example.data.repository.ExcelImportRowStatus
+import com.example.data.repository.ExcelWorkbookCodec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+
+class ExcelWorkbookCodecTest {
+
+    @Test
+    fun sampleTemplateXlsxRoundTripsThroughParserAndValidation() {
+        val xlsxBytes = ExcelWorkbookCodec.generateSampleTemplateXlsxBytes()
+        assertTrue(xlsxBytes.isNotEmpty())
+
+        val raw = ExcelWorkbookCodec.parseExcelInputStream(
+            inputStream = ByteArrayInputStream(xlsxBytes),
+            fileName = "sab_employee_template.xlsx"
+        )
+        assertEquals(ExcelWorkbookCodec.TEMPLATE_HEADERS, raw.headers.take(6))
+        assertEquals(2, raw.rows.size)
+
+        val preview = ExcelWorkbookCodec.buildPreviewFromRaw(
+            raw = raw,
+            fileName = "sab_employee_template.xlsx",
+            existingEmployeeIds = setOf("237")
+        )
+        assertEquals(2, preview.validCount)
+        assertEquals(0, preview.duplicateCount)
+        assertEquals(0, preview.errorCount)
+        assertEquals(Department.ELECTROPLATERS, preview.rows[0].resolvedDepartment)
+        assertEquals(Department.QC, preview.rows[1].resolvedDepartment)
+
+        val entities = ExcelWorkbookCodec.toEmployeeEntities(preview.validRows, now = 9_000L)
+        assertEquals(2, entities.size)
+        assertEquals("5201", entities[0].employeeId)
+        assertEquals("Electroplaters", entities[0].department)
+        assertEquals("QC", entities[1].department)
+    }
+
+    @Test
+    fun csvAndExcelFallbackFlagsDbDuplicatesFileDuplicatesAndInvalidDepartmentsAndSupportsInlineRevalidation() {
+        val csvContent = """
+            Employee ID,Name,Phone Number,Designation,Joining Date,Department
+            237,Existing Worker,01712345678,Operator,2026-01-10,Electroplaters
+            6001,Duplicate One,01712345679,Helper,15/03/2026,Maintenance
+            6001,Duplicate Two,01712345680,Helper,2026-03-16,Maintenance
+            6002,Bad Dept Worker,01712345681,Supervisor,46096,UnknownSection
+            6003,Valid Dispatch,01712345682,Dispatcher,2026-03-20,Receiver/Delivery
+        """.trimIndent()
+
+        val raw = ExcelWorkbookCodec.parseExcelInputStream(
+            inputStream = ByteArrayInputStream(csvContent.toByteArray(Charsets.UTF_8)),
+            fileName = "staff.csv"
+        )
+        val preview = ExcelWorkbookCodec.buildPreviewFromRaw(
+            raw = raw,
+            fileName = "staff.csv",
+            existingEmployeeIds = setOf("237")
+        )
+
+        assertEquals(5, preview.totalCount)
+        assertEquals(ExcelImportRowStatus.DUPLICATE_IN_DB, preview.rows[0].status)
+        assertEquals(ExcelImportRowStatus.DUPLICATE_IN_FILE, preview.rows[1].status)
+        assertEquals(ExcelImportRowStatus.DUPLICATE_IN_FILE, preview.rows[2].status)
+        assertEquals(ExcelImportRowStatus.ERROR, preview.rows[3].status)
+        assertEquals(ExcelImportRowStatus.VALID, preview.rows[4].status)
+        assertEquals("2026-03-15", preview.rows[1].joiningDate)
+        assertEquals(Department.RECEIVER_DELIVERY, preview.rows[4].resolvedDepartment)
+
+        // Inline fix of row 4 department + row 3 duplicate ID
+        val edited = preview.rows.map { row ->
+            when (row.rowNumber) {
+                4 -> row.copy(employeeId = "6004")
+                5 -> row.copy(departmentInput = Department.MANAGEMENT.displayName)
+                else -> row
+            }
+        }
+        val revalidated = ExcelWorkbookCodec.revalidateDrafts(
+            drafts = edited,
+            existingEmployeeIds = setOf("237")
+        )
+        assertEquals(ExcelImportRowStatus.VALID, revalidated[1].status)
+        assertEquals(ExcelImportRowStatus.VALID, revalidated[2].status)
+        assertEquals(ExcelImportRowStatus.VALID, revalidated[3].status)
+        assertEquals(Department.MANAGEMENT, revalidated[3].resolvedDepartment)
+    }
+}

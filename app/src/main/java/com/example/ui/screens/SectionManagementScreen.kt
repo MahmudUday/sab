@@ -125,13 +125,15 @@ fun SectionManagementScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item(key = "section_access_banner", contentType = "banner") {
-                    SectionAccessBanner(
-                        isOwnerSignedIn = uiState.isOwnerSignedIn,
-                        isManagementMode = uiState.isManagementMode,
-                        onOpenOwnerSignIn = onOpenOwnerSignIn,
-                        onUnlockManagementMode = onUnlockManagementMode
-                    )
+                if (uiState.isOwnerSignedIn || uiState.isAdminLoginRevealed) {
+                    item(key = "section_access_banner", contentType = "banner") {
+                        SectionAccessBanner(
+                            isOwnerSignedIn = uiState.isOwnerSignedIn,
+                            isManagementMode = uiState.isManagementMode,
+                            onOpenOwnerSignIn = onOpenOwnerSignIn,
+                            onUnlockManagementMode = onUnlockManagementMode
+                        )
+                    }
                 }
 
                 items(

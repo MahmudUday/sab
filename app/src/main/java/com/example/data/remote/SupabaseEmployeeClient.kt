@@ -507,6 +507,33 @@ object SupabaseSchemaSql {
         CREATE POLICY sab_section_profiles_owner_delete ON public.section_profiles
             FOR DELETE TO authenticated USING (public.is_directory_owner());
 
+        ALTER TABLE public.employees REPLICA IDENTITY FULL;
+        ALTER TABLE public.employee_photos REPLICA IDENTITY FULL;
+        ALTER TABLE public.status_history REPLICA IDENTITY FULL;
+        ALTER TABLE public.section_profiles REPLICA IDENTITY FULL;
+
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+                BEGIN
+                    ALTER PUBLICATION supabase_realtime ADD TABLE public.employees;
+                EXCEPTION WHEN duplicate_object THEN NULL;
+                END;
+                BEGIN
+                    ALTER PUBLICATION supabase_realtime ADD TABLE public.employee_photos;
+                EXCEPTION WHEN duplicate_object THEN NULL;
+                END;
+                BEGIN
+                    ALTER PUBLICATION supabase_realtime ADD TABLE public.status_history;
+                EXCEPTION WHEN duplicate_object THEN NULL;
+                END;
+                BEGIN
+                    ALTER PUBLICATION supabase_realtime ADD TABLE public.section_profiles;
+                EXCEPTION WHEN duplicate_object THEN NULL;
+                END;
+            END IF;
+        END $$;
+
         NOTIFY pgrst, 'reload schema';
     """.trimIndent()
 }
@@ -552,29 +579,33 @@ object SupabaseEmployeeMapper {
         return list.mapNotNull { entry ->
             @Suppress("UNCHECKED_CAST")
             val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
-            val id = str(obj, "employee_id").trim()
-            val name = str(obj, "full_name").trim()
-            if (id.isBlank() || name.isBlank()) return@mapNotNull null
-            SupabaseEmployeeRecord(
-                employeeId = id,
-                fullName = name,
-                designation = str(obj, "designation").ifBlank { "Staff" },
-                department = str(obj, "department").ifBlank { "Electroplating" },
-                contactNumber = str(obj, "contact_number").trim(),
-                joiningDate = str(obj, "joining_date").trim(),
-                remarks = str(obj, "remarks").trim(),
-                status = EmploymentStatus.fromString(str(obj, "status").ifBlank { "ACTIVE" }),
-                leavingDate = nullableStr(obj, "leaving_date"),
-                departureRemarks = nullableStr(obj, "departure_remarks"),
-                needsVerification = boolVal(obj, "needs_verification"),
-                photoUrl = nullableStr(obj, "photo_url"),
-                photoStoragePath = nullableStr(obj, "photo_storage_path"),
-                photoHash = nullableStr(obj, "photo_hash"),
-                photoUpdatedAt = longVal(obj, "photo_updated_at"),
-                createdAt = longVal(obj, "created_at"),
-                updatedAt = longVal(obj, "updated_at")
-            )
+            parseEmployeeMap(obj)
         }
+    }
+
+    fun parseEmployeeMap(obj: Map<String, Any?>): SupabaseEmployeeRecord? {
+        val id = str(obj, "employee_id").trim()
+        val name = str(obj, "full_name").trim()
+        if (id.isBlank() || name.isBlank()) return null
+        return SupabaseEmployeeRecord(
+            employeeId = id,
+            fullName = name,
+            designation = str(obj, "designation").ifBlank { "Staff" },
+            department = str(obj, "department").ifBlank { "Electroplaters" },
+            contactNumber = str(obj, "contact_number").trim(),
+            joiningDate = str(obj, "joining_date").trim(),
+            remarks = str(obj, "remarks").trim(),
+            status = EmploymentStatus.fromString(str(obj, "status").ifBlank { "ACTIVE" }),
+            leavingDate = nullableStr(obj, "leaving_date"),
+            departureRemarks = nullableStr(obj, "departure_remarks"),
+            needsVerification = boolVal(obj, "needs_verification"),
+            photoUrl = nullableStr(obj, "photo_url"),
+            photoStoragePath = nullableStr(obj, "photo_storage_path"),
+            photoHash = nullableStr(obj, "photo_hash"),
+            photoUpdatedAt = longVal(obj, "photo_updated_at"),
+            createdAt = longVal(obj, "created_at"),
+            updatedAt = longVal(obj, "updated_at")
+        )
     }
 
     fun toStatusHistoryUpsertJson(records: List<SupabaseHistoryRecord>): String {
@@ -661,26 +692,30 @@ object SupabaseEmployeeMapper {
         return list.mapNotNull { entry ->
             @Suppress("UNCHECKED_CAST")
             val obj = entry as? Map<String, Any?> ?: return@mapNotNull null
-            val key = str(obj, "slot_key").trim()
-            if (key.isBlank()) return@mapNotNull null
-            SupabaseSectionProfileRecord(
-                slotKey = key,
-                slotTitle = str(obj, "slot_title").ifBlank { SectionSlot.fromKey(key)?.slotTitle ?: key },
-                displayOrder = longVal(obj, "display_order").toInt().takeIf { it > 0 }
-                    ?: SectionSlot.fromKey(key)?.displayOrder
-                    ?: 99,
-                fullName = str(obj, "full_name").trim(),
-                designation = str(obj, "designation").trim(),
-                department = str(obj, "department").trim(),
-                contactInfo = str(obj, "contact_info").trim(),
-                remarks = str(obj, "remarks").trim(),
-                photoUrl = nullableStr(obj, "photo_url"),
-                photoStoragePath = nullableStr(obj, "photo_storage_path"),
-                photoHash = nullableStr(obj, "photo_hash"),
-                photoUpdatedAt = longVal(obj, "photo_updated_at"),
-                updatedAt = longVal(obj, "updated_at")
-            )
+            parseSectionProfileMap(obj)
         }
+    }
+
+    fun parseSectionProfileMap(obj: Map<String, Any?>): SupabaseSectionProfileRecord? {
+        val key = str(obj, "slot_key").trim()
+        if (key.isBlank()) return null
+        return SupabaseSectionProfileRecord(
+            slotKey = key,
+            slotTitle = str(obj, "slot_title").ifBlank { SectionSlot.fromKey(key)?.slotTitle ?: key },
+            displayOrder = longVal(obj, "display_order").toInt().takeIf { it > 0 }
+                ?: SectionSlot.fromKey(key)?.displayOrder
+                ?: 99,
+            fullName = str(obj, "full_name").trim(),
+            designation = str(obj, "designation").trim(),
+            department = str(obj, "department").trim(),
+            contactInfo = str(obj, "contact_info").trim(),
+            remarks = str(obj, "remarks").trim(),
+            photoUrl = nullableStr(obj, "photo_url"),
+            photoStoragePath = nullableStr(obj, "photo_storage_path"),
+            photoHash = nullableStr(obj, "photo_hash"),
+            photoUpdatedAt = longVal(obj, "photo_updated_at"),
+            updatedAt = longVal(obj, "updated_at")
+        )
     }
 
     fun parsePostgrestError(jsonText: String): Pair<String, String> {

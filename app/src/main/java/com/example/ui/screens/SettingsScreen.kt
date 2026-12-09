@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.outlined.ContentPasteGo
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
@@ -72,6 +75,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.data.model.CloudSyncStatus
+import com.example.data.remote.RealtimeConnectionState
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.LiquidGlassBackdrop
@@ -100,6 +105,8 @@ fun SettingsScreen(
     onBackupReminderDaysChange: (Int) -> Unit,
     onAddEmployeeClick: () -> Unit,
     onBulkImportPhotosClick: () -> Unit,
+    onImportExcelClick: () -> Unit,
+    onDownloadExcelTemplateClick: () -> Unit,
     onOpenVerifiedSyncReportClick: () -> Unit,
     onOpenCloudDirectorySyncClick: () -> Unit,
     onSyncPhotosClick: () -> Unit,
@@ -130,7 +137,7 @@ fun SettingsScreen(
                 subtitle = if (uiState.isManagementMode) {
                     "Settings • Management, Sync & Backups"
                 } else {
-                    "Settings • Appearance & Local Exports"
+                    "Settings • Appearance, Sync & Info"
                 },
                 isManagementMode = uiState.isManagementMode,
                 onTitleTap = onTitleTap
@@ -215,7 +222,8 @@ fun SettingsScreen(
                 // Cloud Directory Sync & Status
                 item(key = "cloud_directory_sync") {
                     val hasPendingCloud = uiState.pendingEmployeeSyncCount > 0 || uiState.pendingPhotoSyncCount > 0
-                    val anyCloudRunning = uiState.isDirectoryCloudSyncing || uiState.isPhotoSyncRunning || uiState.backgroundSyncProgress != null
+                    val anyCloudRunning = uiState.cloudSyncStatus == CloudSyncStatus.SYNCING
+                    val isFailed = uiState.cloudSyncStatus == CloudSyncStatus.FAILED
                     val lastSyncLabel = remember(uiState.lastCloudSyncTimestamp) {
                         if (uiState.lastCloudSyncTimestamp <= 0L) {
                             "NEVER"
@@ -226,20 +234,25 @@ fun SettingsScreen(
                         }
                     }
                     val statusBadgeText = when {
-                        anyCloudRunning -> "SYNCING"
                         !uiState.isSupabaseConfigured -> "SETUP NEEDED"
-                        hasPendingCloud -> "${uiState.pendingEmployeeSyncCount + uiState.pendingPhotoSyncCount} QUEUED"
-                        uiState.isOwnerSignedIn -> "OWNER LIVE"
-                        else -> "CONNECTED"
+                        uiState.cloudSyncStatus == CloudSyncStatus.SYNCING -> "SYNCING"
+                        uiState.cloudSyncStatus == CloudSyncStatus.FAILED -> "FAILED"
+                        uiState.cloudSyncStatus == CloudSyncStatus.PENDING ->
+                            "PENDING (${uiState.pendingEmployeeSyncCount + uiState.pendingPhotoSyncCount})"
+                        uiState.realtimeConnectionState == RealtimeConnectionState.CONNECTED -> "SYNCED • LIVE"
+                        else -> "SYNCED"
                     }
                     val statusBadgeColor = when {
-                        anyCloudRunning -> sabColors.accent
-                        !uiState.isSupabaseConfigured || hasPendingCloud -> sabColors.verificationAmber
+                        !uiState.isSupabaseConfigured -> sabColors.verificationAmber
+                        uiState.cloudSyncStatus == CloudSyncStatus.SYNCING -> sabColors.accent
+                        uiState.cloudSyncStatus == CloudSyncStatus.FAILED -> sabColors.statusTerminated
+                        uiState.cloudSyncStatus == CloudSyncStatus.PENDING -> sabColors.verificationAmber
                         else -> sabColors.statusActive
                     }
 
                     LiquidGlassCard(
                         shape = MaterialTheme.shapes.large,
+                        accentBorderColor = if (isFailed) sabColors.statusTerminated.copy(alpha = 0.5f) else null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -251,17 +264,13 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (hasPendingCloud) {
-                                        Icons.Outlined.CloudQueue
-                                    } else {
-                                        Icons.Outlined.CloudDone
+                                    imageVector = when {
+                                        isFailed -> Icons.Outlined.ErrorOutline
+                                        hasPendingCloud -> Icons.Outlined.CloudQueue
+                                        else -> Icons.Outlined.CloudDone
                                     },
                                     contentDescription = "Supabase Cloud Sync",
-                                    tint = if (hasPendingCloud) {
-                                        sabColors.verificationAmber
-                                    } else {
-                                        sabColors.accentSoft
-                                    },
+                                    tint = statusBadgeColor,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
@@ -273,11 +282,11 @@ fun SettingsScreen(
                                         uiState.backgroundSyncProgress != null ->
                                             uiState.backgroundSyncProgress.detail.ifBlank { uiState.backgroundSyncProgress.stage }
                                         anyCloudRunning -> "Synchronizing directory & photos with Supabase..."
-                                        !uiState.isSupabaseConfigured -> "Supabase secrets not configured in this build"
-                                        !uiState.isOwnerSignedIn && hasPendingCloud ->
-                                            "Read-only mode • ${uiState.pendingEmployeeSyncCount} record(s), ${uiState.pendingPhotoSyncCount} photo(s) awaiting Owner sign-in"
+                                        !uiState.isSupabaseConfigured -> "Cloud sync unavailable in this build"
+                                        isFailed && !uiState.lastSyncErrorMessage.isNullOrBlank() ->
+                                            uiState.lastSyncErrorMessage
                                         !uiState.isOwnerSignedIn ->
-                                            "Read-only cloud mirror active — live directory updates enabled"
+                                            "Automatic live cloud sync and offline cache active"
                                         hasPendingCloud ->
                                             "${uiState.pendingEmployeeSyncCount} record(s), ${uiState.pendingPhotoSyncCount} photo(s) queued" +
                                                 if (uiState.failedPhotoSyncCount > 0) {
@@ -288,7 +297,7 @@ fun SettingsScreen(
                                     Text(
                                         text = syncSubtitle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isFailed) sabColors.statusTerminated else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Surface(
@@ -579,35 +588,38 @@ fun SettingsScreen(
                                     Text("Clear Cache")
                                 }
 
-                                OutlinedButton(
-                                    onClick = onCleanOrphanPhotos,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("settings_prune_orphans_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CleaningServices,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Clean Unused")
+                                if (uiState.isManagementMode) {
+                                    OutlinedButton(
+                                        onClick = onCleanOrphanPhotos,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("settings_prune_orphans_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CleaningServices,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Clean Unused")
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Owner Access & Management Lock Card
-                item(key = "owner_access") {
-                    LiquidGlassCard(
-                        shape = MaterialTheme.shapes.large,
-                        elevated = uiState.isOwnerSignedIn,
-                        accentBorderColor = if (uiState.isManagementMode) sabColors.accent else null,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                // Owner Access & Management Lock Card (hidden until 7-tap reveal or Owner is signed in)
+                if (uiState.isOwnerSignedIn || uiState.isAdminLoginRevealed) {
+                    item(key = "owner_access") {
+                        LiquidGlassCard(
+                            shape = MaterialTheme.shapes.large,
+                            elevated = uiState.isOwnerSignedIn,
+                            accentBorderColor = if (uiState.isManagementMode) sabColors.accent else null,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -731,6 +743,7 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    }
                 }
 
                 // Active Management Mode Controls (ONLY shown when Owner is signed in and unlocked)
@@ -782,6 +795,36 @@ fun SettingsScreen(
                                     Text("Import Employee Photos")
                                 }
 
+                                Button(
+                                    onClick = onImportExcelClick,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = sabColors.accentContainer,
+                                        contentColor = sabColors.accent
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_import_excel_button")
+                                ) {
+                                    Icon(Icons.Outlined.TableView, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Import Excel Employees (.xlsx / .xls)")
+                                }
+
+                                OutlinedButton(
+                                    onClick = onDownloadExcelTemplateClick,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_download_excel_template_button")
+                                ) {
+                                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Download Sample Excel Template (.xlsx)")
+                                }
+
                                 OutlinedButton(
                                     onClick = onPasteRosterClick,
                                     shape = RoundedCornerShape(12.dp),
@@ -812,76 +855,76 @@ fun SettingsScreen(
                     }
                 }
 
-                // Backup & Data Export
-                item(key = "backup") {
-                    LiquidGlassCard(
-                        shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                // Backup & Data Export (Management Mode only)
+                if (uiState.isManagementMode) {
+                    item(key = "backup") {
+                        LiquidGlassCard(
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "Backup & Data Export",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Backup & Data Export",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
 
-                            val lastBackupLabel = remember(uiState.lastBackupTimestamp) {
-                                if (uiState.lastBackupTimestamp == 0L) {
-                                    "LAST BACKUP: NEVER"
-                                } else {
-                                    val fmt = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-                                    "LAST BACKUP: ${fmt.format(Date(uiState.lastBackupTimestamp)).uppercase()}"
+                                val lastBackupLabel = remember(uiState.lastBackupTimestamp) {
+                                    if (uiState.lastBackupTimestamp == 0L) {
+                                        "LAST BACKUP: NEVER"
+                                    } else {
+                                        val fmt = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
+                                        "LAST BACKUP: ${fmt.format(Date(uiState.lastBackupTimestamp)).uppercase()}"
+                                    }
                                 }
-                            }
-                            Text(
-                                text = lastBackupLabel,
-                                style = SabNumericBadgeStyle,
-                                color = sabColors.silver
-                            )
+                                Text(
+                                    text = lastBackupLabel,
+                                    style = SabNumericBadgeStyle,
+                                    color = sabColors.silver
+                                )
 
-                            Button(
-                                onClick = onExportZipClick,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("export_zip_button")
-                            ) {
-                                Icon(Icons.Outlined.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Export Complete Backup (ZIP + Photos)")
-                            }
+                                Button(
+                                    onClick = onExportZipClick,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("export_zip_button")
+                                ) {
+                                    Icon(Icons.Outlined.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Export Complete Backup (ZIP + Photos)")
+                                }
 
-                            OutlinedButton(
-                                onClick = onExportJsonClick,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("export_json_button")
-                            ) {
-                                Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Export Database Only (JSON)")
-                            }
+                                OutlinedButton(
+                                    onClick = onExportJsonClick,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("export_json_button")
+                                ) {
+                                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Export Database Only (JSON)")
+                                }
 
-                            OutlinedButton(
-                                onClick = onExportCsvClick,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("export_csv_button")
-                            ) {
-                                Icon(Icons.Outlined.TableView, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Export Employee List (CSV)")
-                            }
+                                OutlinedButton(
+                                    onClick = onExportCsvClick,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("export_csv_button")
+                                ) {
+                                    Icon(Icons.Outlined.TableView, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Export Employee List (CSV)")
+                                }
 
-                            if (uiState.isManagementMode) {
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
                                     modifier = Modifier.padding(vertical = 4.dp)
@@ -931,43 +974,43 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Import Employee Roster (CSV)")
                                 }
-                            }
 
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
 
-                            Text(
-                                text = "Backup Reminder Frequency",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf(
-                                    3 to "3 Days",
-                                    7 to "7 Days",
-                                    30 to "30 Days",
-                                    0 to "Off"
-                                ).forEach { (days, label) ->
-                                    val selected = uiState.backupReminderDays == days
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { onBackupReminderDaysChange(days) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(
-                                            0.75.dp,
-                                            if (selected) sabColors.accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
-                                        ),
-                                        label = { Text(label) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
-                                            selectedContainerColor = sabColors.accentContainer,
-                                            selectedLabelColor = sabColors.accent
-                                        ),
-                                        modifier = Modifier.testTag("reminder_chip_$days")
-                                    )
+                                Text(
+                                    text = "Backup Reminder Frequency",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(
+                                        3 to "3 Days",
+                                        7 to "7 Days",
+                                        30 to "30 Days",
+                                        0 to "Off"
+                                    ).forEach { (days, label) ->
+                                        val selected = uiState.backupReminderDays == days
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onBackupReminderDaysChange(days) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(
+                                                0.75.dp,
+                                                if (selected) sabColors.accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            label = { Text(label) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                                                selectedContainerColor = sabColors.accentContainer,
+                                                selectedLabelColor = sabColors.accent
+                                            ),
+                                            modifier = Modifier.testTag("reminder_chip_$days")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1014,11 +1057,19 @@ fun SettingsScreen(
                     }
                 }
 
-                // About App & Diagnostics Section
+                // About App & Diagnostics Section (tapping 7 times also enables Admin Login)
                 item(key = "about") {
+                    val aboutTapInteraction = remember { MutableInteractionSource() }
                     LiquidGlassCard(
                         shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = aboutTapInteraction,
+                                indication = null,
+                                onClick = onTitleTap
+                            )
+                            .testTag("settings_app_info_tap_target")
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -1043,7 +1094,7 @@ fun SettingsScreen(
                                 color = sabColors.silver
                             )
                             Text(
-                                text = "Employee profiles, photos, and status history remain available offline in Room and synchronize seamlessly with Supabase PostgreSQL & Storage.",
+                                text = "Employee profiles, photos, and status history remain available offline in Room and synchronize seamlessly with Supabase.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1063,11 +1114,19 @@ fun SettingsScreen(
                                         style = SabNumericBadgeStyle,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Text(
-                                        text = "BUCKET: employee-photos • AUTO-SYNC: ${if (uiState.autoCloudSyncEnabled) "ON" else "PAUSED"}",
-                                        style = SabNumericBadgeStyle,
-                                        color = sabColors.silver
-                                    )
+                                    if (uiState.isManagementMode) {
+                                        Text(
+                                            text = "BUCKET: employee-photos • AUTO-SYNC: ${if (uiState.autoCloudSyncEnabled) "ON" else "PAUSED"}",
+                                            style = SabNumericBadgeStyle,
+                                            color = sabColors.silver
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "AUTO-SYNC: ${if (uiState.autoCloudSyncEnabled) "ON" else "PAUSED"}",
+                                            style = SabNumericBadgeStyle,
+                                            color = sabColors.silver
+                                        )
+                                    }
                                 }
                             }
                         }

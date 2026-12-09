@@ -31,9 +31,10 @@ import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.ManageAccounts
@@ -61,9 +62,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.CloudSyncStatus
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.data.model.StatusHistoryEntity
+import com.example.data.remote.RealtimeConnectionState
 import com.example.ui.components.BrandHeader
 import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
@@ -85,6 +88,7 @@ fun DashboardScreen(
     onTitleTap: () -> Unit,
     onNavigateToDirectoryWithStatus: (EmploymentStatus?) -> Unit,
     onNavigateToDirectoryWithDesignation: (String) -> Unit,
+    onNavigateToDirectoryWithDepartment: (String) -> Unit,
     onNavigateToSections: () -> Unit,
     onOpenCloudSync: () -> Unit,
     onEmployeeClick: (String) -> Unit,
@@ -130,7 +134,7 @@ fun DashboardScreen(
             }
 
             item(key = "backup_banner", contentType = "banner") {
-                AnimatedVisibility(visible = uiState.isBackupOverdue) {
+                AnimatedVisibility(visible = uiState.isManagementMode && uiState.isBackupOverdue) {
                     LiquidGlassCard(
                         shape = MaterialTheme.shapes.medium,
                         elevated = true,
@@ -301,24 +305,11 @@ fun DashboardScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Add New Staff Member", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                    } else {
-                        OutlinedButton(
-                            onClick = onBackupNowClick,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("dashboard_export_zip_button")
-                        ) {
-                            Icon(Icons.Outlined.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export Complete ZIP Backup", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
                     }
                 }
             }
 
-            if (uiState.verificationFlaggedEmployees.isNotEmpty()) {
+            if (uiState.isManagementMode && uiState.verificationFlaggedEmployees.isNotEmpty()) {
                 item(key = "verification_banner", contentType = "banner") {
                     LiquidGlassCard(
                         shape = MaterialTheme.shapes.medium,
@@ -404,7 +395,7 @@ fun DashboardScreen(
                     item(key = "department_header", contentType = "section_header") {
                         SectionHeader(
                             title = "Department Breakdown",
-                            trailing = "${uiState.departmentStats.size} DEPARTMENTS",
+                            trailing = "${uiState.departmentStats.size} DEPARTMENTS • TAP TO VIEW",
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
@@ -424,7 +415,10 @@ fun DashboardScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 uiState.departmentStats.forEach { deptStat ->
-                                    DepartmentStatPill(stat = deptStat)
+                                    DepartmentStatPill(
+                                        stat = deptStat,
+                                        onClick = { onNavigateToDirectoryWithDepartment(deptStat.department) }
+                                    )
                                 }
                             }
                         }
@@ -504,7 +498,6 @@ private fun CloudStatusCard(
 ) {
     val sabColors = SabTheme.colors
     val pendingTotal = uiState.pendingEmployeeSyncCount + uiState.pendingPhotoSyncCount
-    val isSyncing = uiState.isDirectoryCloudSyncing || uiState.isPhotoSyncRunning
 
     val lastSyncLabel = remember(uiState.lastCloudSyncTimestamp) {
         if (uiState.lastCloudSyncTimestamp > 0L) {
@@ -520,22 +513,45 @@ private fun CloudStatusCard(
     }
 
     val badgeLabel = when {
-        isSyncing -> "SYNCING"
         !uiState.isSupabaseConfigured -> "SETUP NEEDED"
-        pendingTotal > 0 -> "$pendingTotal QUEUED"
+        uiState.cloudSyncStatus == CloudSyncStatus.SYNCING -> "SYNCING"
+        uiState.cloudSyncStatus == CloudSyncStatus.FAILED -> "FAILED"
+        uiState.cloudSyncStatus == CloudSyncStatus.PENDING -> "PENDING ($pendingTotal)"
         else -> "SYNCED"
     }
     val badgeColor = when {
-        isSyncing -> sabColors.accent
         !uiState.isSupabaseConfigured -> sabColors.verificationAmber
-        pendingTotal > 0 -> sabColors.verificationAmber
+        uiState.cloudSyncStatus == CloudSyncStatus.SYNCING -> sabColors.accent
+        uiState.cloudSyncStatus == CloudSyncStatus.FAILED -> sabColors.statusTerminated
+        uiState.cloudSyncStatus == CloudSyncStatus.PENDING -> sabColors.verificationAmber
         else -> sabColors.statusActive
+    }
+    val statusIcon = when {
+        !uiState.isSupabaseConfigured -> Icons.Outlined.CloudOff
+        uiState.cloudSyncStatus == CloudSyncStatus.SYNCING -> Icons.Outlined.CloudSync
+        uiState.cloudSyncStatus == CloudSyncStatus.FAILED -> Icons.Outlined.ErrorOutline
+        uiState.cloudSyncStatus == CloudSyncStatus.PENDING -> Icons.Outlined.CloudQueue
+        else -> Icons.Outlined.CloudDone
+    }
+    val realtimeLabel = when (uiState.realtimeConnectionState) {
+        RealtimeConnectionState.CONNECTED -> "LIVE SYNC"
+        RealtimeConnectionState.CONNECTING -> "CONNECTING"
+        RealtimeConnectionState.DISCONNECTED -> if (uiState.autoCloudSyncEnabled) "STANDBY" else "PAUSED"
+    }
+    val realtimeColor = when (uiState.realtimeConnectionState) {
+        RealtimeConnectionState.CONNECTED -> sabColors.statusActive
+        RealtimeConnectionState.CONNECTING -> sabColors.accent
+        RealtimeConnectionState.DISCONNECTED -> sabColors.silver
     }
 
     LiquidGlassCard(
         shape = MaterialTheme.shapes.large,
         elevated = true,
-        accentBorderColor = sabColors.silver.copy(alpha = 0.25f),
+        accentBorderColor = if (uiState.cloudSyncStatus == CloudSyncStatus.FAILED) {
+            sabColors.statusTerminated.copy(alpha = 0.45f)
+        } else {
+            sabColors.silver.copy(alpha = 0.25f)
+        },
         modifier = modifier.testTag("dashboard_cloud_sync_card")
     ) {
         Column(
@@ -553,9 +569,9 @@ private fun CloudStatusCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = if (pendingTotal > 0) Icons.Outlined.CloudQueue else Icons.Outlined.CloudDone,
+                        imageVector = statusIcon,
                         contentDescription = "Cloud Sync Status",
-                        tint = sabColors.accent,
+                        tint = badgeColor,
                         modifier = Modifier.size(19.dp)
                     )
                     Text(
@@ -589,10 +605,32 @@ private fun CloudStatusCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = realtimeLabel,
+                        style = SabNumericBadgeStyle,
+                        color = realtimeColor
+                    )
+                    if (uiState.isOwnerSignedIn) {
+                        Text(
+                            text = "Owner Active",
+                            style = SabNumericBadgeStyle,
+                            color = sabColors.silver
+                        )
+                    }
+                }
+            }
+
+            if (uiState.cloudSyncStatus == CloudSyncStatus.FAILED && !uiState.lastSyncErrorMessage.isNullOrBlank()) {
                 Text(
-                    text = if (uiState.isOwnerSignedIn) "Owner Active" else "Read-Only",
-                    style = SabNumericBadgeStyle,
-                    color = sabColors.silver
+                    text = uiState.lastSyncErrorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sabColors.statusTerminated,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -754,16 +792,19 @@ private fun DesignationStatRow(
 
 @Composable
 private fun DepartmentStatPill(
-    stat: DepartmentStat
+    stat: DepartmentStat,
+    onClick: () -> Unit
 ) {
     val sabColors = SabTheme.colors
     Surface(
+        onClick = onClick,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.testTag("department_stat_${stat.department}")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {

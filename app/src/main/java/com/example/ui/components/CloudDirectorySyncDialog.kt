@@ -51,6 +51,7 @@ fun CloudDirectorySyncDialog(
     pendingEmployeeCount: Int,
     pendingPhotoCount: Int,
     isOwnerSignedIn: Boolean = false,
+    isAdminLoginRevealed: Boolean = false,
     onOpenOwnerSignIn: (() -> Unit)? = null,
     onSyncNow: () -> Unit,
     onDismiss: () -> Unit
@@ -212,24 +213,26 @@ fun CloudDirectorySyncDialog(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    OutlinedButton(
-                                        onClick = {
-                                            clipboard.setText(AnnotatedString(SupabaseSchemaSql.SCRIPT))
-                                            copiedSql = true
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("copy_supabase_schema_sql_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.ContentCopy,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(if (copiedSql) "SQL Setup Script Copied!" else "Copy Supabase SQL Setup Script")
+                                    if (isOwnerSignedIn || isAdminLoginRevealed) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(SupabaseSchemaSql.SCRIPT))
+                                                copiedSql = true
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("copy_supabase_schema_sql_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.ContentCopy,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(if (copiedSql) "SQL Setup Script Copied!" else "Copy Supabase SQL Setup Script")
+                                        }
                                     }
                                 }
                             }
@@ -268,7 +271,7 @@ fun CloudDirectorySyncDialog(
                         }
                     }
 
-                    if (report.readOnlyMode && !report.isOffline && !report.permissionDenied && report.schemaHealthy) {
+                    if (report.readOnlyMode && !report.isOffline && !report.permissionDenied && report.schemaHealthy && (isOwnerSignedIn || isAdminLoginRevealed)) {
                         item(key = "read_only_mode_banner") {
                             val hasPendingLocalUploads = pendingEmployeeCount > 0 ||
                                 pendingPhotoCount > 0 ||

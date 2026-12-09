@@ -26,11 +26,16 @@ import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -50,6 +55,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.ui.theme.SabTheme
@@ -71,7 +77,7 @@ private fun glassFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = SabTheme.colors.accentSoft
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun EmployeeFormDialog(
     initialEmployee: EmployeeEntity? = null,
@@ -98,7 +104,11 @@ fun EmployeeFormDialog(
     var employeeId by remember(initialEmployee) { mutableStateOf(initialEmployee?.employeeId.orEmpty()) }
     var fullName by remember(initialEmployee) { mutableStateOf(initialEmployee?.fullName.orEmpty()) }
     var designation by remember(initialEmployee) { mutableStateOf(initialEmployee?.designation.orEmpty()) }
-    var department by remember(initialEmployee) { mutableStateOf(initialEmployee?.department.orEmpty()) }
+    var selectedDepartment by remember(initialEmployee) {
+        mutableStateOf(Department.fromStorageOrAlias(initialEmployee?.department))
+    }
+    var departmentMenuExpanded by remember { mutableStateOf(false) }
+    val department = selectedDepartment.displayName
     var joiningDate by remember(initialEmployee) { mutableStateOf(initialEmployee?.joiningDate.orEmpty()) }
     var contactNumber by remember(initialEmployee) { mutableStateOf(initialEmployee?.contactNumber.orEmpty()) }
     var remarks by remember(initialEmployee) { mutableStateOf(initialEmployee?.remarks.orEmpty()) }
@@ -269,18 +279,53 @@ fun EmployeeFormDialog(
                         .testTag("form_designation_input")
                 )
 
-                OutlinedTextField(
-                    value = department,
-                    onValueChange = { department = it },
-                    label = { Text("Department") },
-                    placeholder = { Text("e.g. Electroplating") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("form_department_input")
-                )
+                ExposedDropdownMenuBox(
+                    expanded = departmentMenuExpanded,
+                    onExpandedChange = { departmentMenuExpanded = !departmentMenuExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = selectedDepartment.displayName,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Department *") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = departmentMenuExpanded)
+                        },
+                        colors = fieldColors,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .testTag("form_department_input")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = departmentMenuExpanded,
+                        onDismissRequest = { departmentMenuExpanded = false }
+                    ) {
+                        Department.entries.forEach { dept ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = dept.displayName,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            text = dept.description,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    selectedDepartment = dept
+                                    departmentMenuExpanded = false
+                                },
+                                modifier = Modifier.testTag("form_department_option_${dept.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
 
                 OutlinedTextField(
                     value = joiningDate,

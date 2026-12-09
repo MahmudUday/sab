@@ -332,7 +332,22 @@ interface EmployeeDao {
         historyEntries: List<StatusHistoryEntity>
     ) {
         if (employees.isNotEmpty()) {
-            insertEmployeesIgnoreDuplicates(employees)
+            val insertedIds = insertEmployeesIgnoreDuplicates(employees)
+            val now = System.currentTimeMillis()
+            val syncItems = employees.mapIndexedNotNull { idx, emp ->
+                if (insertedIds.getOrNull(idx) != -1L) {
+                    PendingEmployeeSyncEntity(
+                        employeeId = emp.employeeId,
+                        action = EmployeeSyncAction.UPSERT,
+                        enqueuedAt = maxOf(emp.updatedAt, now)
+                    )
+                } else {
+                    null
+                }
+            }
+            if (syncItems.isNotEmpty()) {
+                upsertPendingEmployeeSyncBatch(syncItems)
+            }
         }
         if (historyEntries.isNotEmpty()) {
             insertStatusHistoryBatch(historyEntries)

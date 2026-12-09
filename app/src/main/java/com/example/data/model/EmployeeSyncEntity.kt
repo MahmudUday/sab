@@ -14,6 +14,13 @@ enum class EmployeeSyncAction {
     }
 }
 
+enum class CloudSyncStatus(val label: String) {
+    SYNCED("Synced"),
+    SYNCING("Syncing"),
+    PENDING("Pending"),
+    FAILED("Failed")
+}
+
 @Entity(tableName = "employee_sync_queue")
 data class PendingEmployeeSyncEntity(
     @PrimaryKey val employeeId: String,

@@ -21,6 +21,8 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.AppPreferences
 import com.example.data.local.InitialEmployeeSeed
 import com.example.data.local.SettingsDataStore
+import com.example.data.model.CloudSyncStatus
+import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.data.model.PendingEmployeeSyncEntity
@@ -30,6 +32,7 @@ import com.example.data.model.SectionProfileEntity
 import com.example.data.model.SectionSlot
 import com.example.data.model.StatusHistoryEntity
 import com.example.data.remote.OwnerAuthResult
+import com.example.data.remote.RealtimeConnectionState
 import com.example.data.repository.AddEmployeeResult
 import com.example.data.repository.BackupSerializer
 import com.example.data.repository.BackupZipArchive
@@ -40,8 +43,13 @@ import com.example.data.repository.CloudDirectorySyncReport
 import com.example.data.repository.CloudSyncProgress
 import com.example.data.repository.EmployeeRepository
 import com.example.data.repository.EmployeeValidator
+import com.example.data.repository.ExcelImportPreviewData
+import com.example.data.repository.ExcelImportReport
+import com.example.data.repository.ExcelImportRowDraft
+import com.example.data.repository.ExcelWorkbookCodec
 import com.example.data.repository.ImportExecutionResult
 import com.example.data.repository.PhotoSyncSummary
+import com.example.data.repository.RealtimeApplyOutcome
 import com.example.data.repository.SearchMatcher
 import com.example.data.repository.SelectedPhotoFile
 import com.example.data.repository.StorageCacheStats
@@ -49,6 +57,8 @@ import com.example.data.repository.UpdateEmployeeResult
 import com.example.data.repository.VerifiedRosterSyncReport
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -102,6 +112,7 @@ data class DirectoryUiState(
     val searchResetVersion: Int = 0,
     val selectedStatusFilter: EmploymentStatus? = null,
     val selectedDesignationFilter: String? = null,
+    val selectedDepartmentFilter: String? = null,
     val isManagementMode: Boolean = false,
     val lastBackupTimestamp: Long = 0L,
     val lastCloudSyncTimestamp: Long = 0L,
@@ -111,10 +122,17 @@ data class DirectoryUiState(
     val pendingPhotoSyncCount: Int = 0,
     val failedPhotoSyncCount: Int = 0,
     val pendingEmployeeSyncCount: Int = 0,
+    val failedEmployeeSyncCount: Int = 0,
+    val cloudSyncStatus: CloudSyncStatus = CloudSyncStatus.SYNCED,
+    val lastSyncErrorMessage: String? = null,
+    val syncPendingEmployeeIds: Set<String> = emptySet(),
+    val syncFailedEmployeeIds: Set<String> = emptySet(),
+    val realtimeConnectionState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED,
     val isPhotoSyncRunning: Boolean = false,
     val isDirectoryCloudSyncing: Boolean = false,
     val isSupabaseConfigured: Boolean = false,
     val isOwnerSignedIn: Boolean = false,
+    val isAdminLoginRevealed: Boolean = false,
     val ownerEmail: String? = null,
     val autoCloudSyncEnabled: Boolean = true,
     val backgroundSyncProgress: CloudSyncProgress? = null,
@@ -131,7 +149,12 @@ data class OwnerAuthUiState(
 sealed class UiFeedbackEvent {
     data class ShowSnackbar(val message: String) : UiFeedbackEvent()
     data class AddFormError(val message: String) : UiFeedbackEvent()
-    data class EmployeeSaved(val savedId: String, val renamedFromId: String? = null) : UiFeedbackEvent()
+    data class EmployeeSaved(
+        val savedId: String,
+        val renamedFromId: String? = null,
+        val isNewEmployee: Boolean = false,
+        val department: String = ""
+    ) : UiFeedbackEvent()
     data class RequestOwnerSignIn(val reason: String? = null) : UiFeedbackEvent()
     data class OwnerSignedIn(val email: String) : UiFeedbackEvent()
 }
@@ -147,6 +170,15 @@ sealed interface BulkPhotoImportUiState {
         val allowOverwriteExisting: Boolean = false
     ) : BulkPhotoImportUiState
     data class Error(val message: String) : BulkPhotoImportUiState
+}
+
+sealed interface ExcelImportUiState {
+    data object Idle : ExcelImportUiState
+    data class Parsing(val fileName: String) : ExcelImportUiState
+    data class Preview(val data: ExcelImportPreviewData) : ExcelImportUiState
+    data class Importing(val fileName: String, val validCount: Int) : ExcelImportUiState
+    data class Completed(val report: ExcelImportReport) : ExcelImportUiState
+    data class Error(val message: String) : ExcelImportUiState
 }
 
 enum class ImportSourceFormat { JSON, CSV, ZIP }
@@ -165,6 +197,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _searchResetVersion = MutableStateFlow(0)
     private val _selectedStatusFilter = MutableStateFlow<EmploymentStatus?>(null)
     private val _selectedDesignationFilter = MutableStateFlow<String?>(null)
+    private val _selectedDepartmentFilter = MutableStateFlow<String?>(null)
 
     private val _events = MutableSharedFlow<UiFeedbackEvent>()
     val events: SharedFlow<UiFeedbackEvent> = _events.asSharedFlow()
@@ -181,6 +214,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _bulkPhotoImportState = MutableStateFlow<BulkPhotoImportUiState>(BulkPhotoImportUiState.Idle)
     val bulkPhotoImportState: StateFlow<BulkPhotoImportUiState> = _bulkPhotoImportState.asStateFlow()
 
+    private val _excelImportState = MutableStateFlow<ExcelImportUiState>(ExcelImportUiState.Idle)
+    val excelImportState: StateFlow<ExcelImportUiState> = _excelImportState.asStateFlow()
+
     private val _verifiedSyncReport = MutableStateFlow<VerifiedRosterSyncReport?>(null)
     val verifiedSyncReport: StateFlow<VerifiedRosterSyncReport?> = _verifiedSyncReport.asStateFlow()
 
@@ -194,6 +230,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isDirectoryCloudSyncing = MutableStateFlow(false)
     private val _backgroundSyncProgress = MutableStateFlow<CloudSyncProgress?>(null)
     private val _storageStats = MutableStateFlow(StorageCacheStats())
+    private val _lastSyncErrorMessage = MutableStateFlow<String?>(null)
+    private val _isAdminLoginRevealed = MutableStateFlow(false)
 
     @Volatile
     private var pendingResyncRequested = false
@@ -205,6 +243,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     private var lastCloudSyncFinishedAt = 0L
 
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+    private var realtimeFollowUpJob: Job? = null
 
     data class ImportPreview(
         val formatLabel: String,
@@ -223,14 +262,26 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         val pendingEmployees: List<PendingEmployeeSyncEntity>,
         val isDirectorySyncing: Boolean,
         val backgroundSyncProgress: CloudSyncProgress?,
-        val storageStats: StorageCacheStats
+        val storageStats: StorageCacheStats,
+        val realtimeConnectionState: RealtimeConnectionState,
+        val lastSyncErrorMessage: String?,
+        val isAdminLoginRevealed: Boolean
     )
+
+    private val realtimeAndErrorFlow = combine(
+        repository.realtimeConnectionState,
+        _lastSyncErrorMessage,
+        _isAdminLoginRevealed
+    ) { rtState, lastErr, revealed ->
+        Triple(rtState, lastErr, revealed)
+    }
 
     private val backgroundTelemetryFlow = combine(
         _backgroundSyncProgress,
-        _storageStats
-    ) { bgProgress, stats ->
-        bgProgress to stats
+        _storageStats,
+        realtimeAndErrorFlow
+    ) { bgProgress, stats, rtTriple ->
+        Triple(bgProgress, stats, rtTriple)
     }
 
     private val syncStatusFlow = combine(
@@ -239,24 +290,36 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         repository.pendingEmployeeSyncs,
         _isDirectoryCloudSyncing,
         backgroundTelemetryFlow
-    ) { pendingPhotos, photoRunning, pendingEmployees, dirSyncing, (bgProgress, stats) ->
-        SyncStatusSnapshot(pendingPhotos, photoRunning, pendingEmployees, dirSyncing, bgProgress, stats)
+    ) { pendingPhotos, photoRunning, pendingEmployees, dirSyncing, (bgProgress, stats, rtTriple) ->
+        SyncStatusSnapshot(
+            pendingPhotos = pendingPhotos,
+            isPhotoSyncRunning = photoRunning,
+            pendingEmployees = pendingEmployees,
+            isDirectorySyncing = dirSyncing,
+            backgroundSyncProgress = bgProgress,
+            storageStats = stats,
+            realtimeConnectionState = rtTriple.first,
+            lastSyncErrorMessage = rtTriple.second,
+            isAdminLoginRevealed = rtTriple.third
+        )
     }
 
     private data class FilterCriteria(
         val query: String,
         val resetVersion: Int,
         val statusFilter: EmploymentStatus?,
-        val designationFilter: String?
+        val designationFilter: String?,
+        val departmentFilter: String?
     )
 
     private val filterFlow = combine(
         _searchQuery,
         _searchResetVersion,
         _selectedStatusFilter,
-        _selectedDesignationFilter
-    ) { query, resetVersion, statusFilter, designationFilter ->
-        FilterCriteria(query, resetVersion, statusFilter, designationFilter)
+        _selectedDesignationFilter,
+        _selectedDepartmentFilter
+    ) { query, resetVersion, statusFilter, designationFilter, departmentFilter ->
+        FilterCriteria(query, resetVersion, statusFilter, designationFilter, departmentFilter)
     }
 
     private val employeeFlowCache = ConcurrentHashMap<String, StateFlow<EmployeeEntity?>>()
@@ -282,6 +345,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             searchResetVersion = filters.resetVersion,
             statusFilter = filters.statusFilter,
             designationFilter = filters.designationFilter,
+            departmentFilter = filters.departmentFilter,
             prefs = prefs,
             syncSnapshot = syncSnap,
             sectionProfiles = sections,
@@ -299,6 +363,54 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             settingsStore.preferencesFlow.collect { prefs ->
                 repository.updateOwnerSession(prefs.ownerSession)
+            }
+        }
+        viewModelScope.launch {
+            settingsStore.preferencesFlow
+                .distinctUntilChanged { a, b -> a.autoCloudSyncEnabled == b.autoCloudSyncEnabled }
+                .collect { prefs ->
+                    if (repository.isSupabaseConfigured() && prefs.autoCloudSyncEnabled) {
+                        repository.startRealtime()
+                    } else {
+                        repository.stopRealtime()
+                    }
+                }
+        }
+        viewModelScope.launch {
+            repository.realtimeEvents.collect { event ->
+                val prefs = settingsStore.preferencesFlow.first()
+                if (!prefs.autoCloudSyncEnabled) return@collect
+                when (repository.applyRealtimeEvent(event)) {
+                    RealtimeApplyOutcome.APPLIED_UPSERT -> {
+                        val remoteUrl = (event.record["photo_url"] as? String)
+                            ?: (event.record["remote_photo_url"] as? String)
+                        if (!remoteUrl.isNullOrBlank()) {
+                            scheduleRealtimeFollowUpSync(pullFull = false)
+                        }
+                    }
+                    RealtimeApplyOutcome.NEEDS_FULL_SYNC -> {
+                        scheduleRealtimeFollowUpSync(pullFull = true)
+                    }
+                    RealtimeApplyOutcome.APPLIED_DELETE,
+                    RealtimeApplyOutcome.IGNORED_ECHO,
+                    RealtimeApplyOutcome.IGNORED_PENDING_LOCAL,
+                    RealtimeApplyOutcome.NO_OP -> Unit
+                }
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                delay(30_000L)
+                if (!repository.isSupabaseConfigured() || _isDirectoryCloudSyncing.value || _isPhotoSyncRunning.value) {
+                    continue
+                }
+                val prefs = settingsStore.preferencesFlow.first()
+                if (!prefs.autoCloudSyncEnabled) continue
+                val hasEmployeeQueue = repository.pendingEmployeeSyncs.first().isNotEmpty()
+                val hasPhotoQueue = repository.pendingPhotoSyncs.first().isNotEmpty()
+                if ((hasEmployeeQueue || hasPhotoQueue) && prefs.ownerSession != null) {
+                    syncDirectoryWithCloudInternal(showFeedback = false)
+                }
             }
         }
         viewModelScope.launch {
@@ -347,8 +459,26 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         registerNetworkSyncObserver()
     }
 
+    private fun scheduleRealtimeFollowUpSync(pullFull: Boolean) {
+        realtimeFollowUpJob?.cancel()
+        realtimeFollowUpJob = viewModelScope.launch {
+            delay(700L)
+            if (!repository.isSupabaseConfigured()) return@launch
+            if (pullFull) {
+                syncDirectoryWithCloudInternal(showFeedback = false)
+            } else {
+                runCatching {
+                    repository.recoverMissingLocalPhotosFast()
+                    _storageStats.value = repository.computeStorageStats()
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        realtimeFollowUpJob?.cancel()
+        repository.stopRealtime()
         connectivityCallback?.let { cb ->
             runCatching {
                 val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -464,6 +594,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         removeExistingPhoto: Boolean
     ) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val result = repository.saveSectionProfile(
                 slot = slot,
                 fullName = fullName,
@@ -476,6 +607,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             )
             result.onSuccess {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Saved ${slot.slotTitle}"))
+                launch { syncDirectoryWithCloudInternal(showFeedback = false) }
             }.onFailure { err ->
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Failed to save ${slot.slotTitle}: ${err.message}"))
             }
@@ -488,6 +620,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         searchResetVersion: Int,
         statusFilter: EmploymentStatus?,
         designationFilter: String?,
+        departmentFilter: String?,
         prefs: AppPreferences,
         syncSnapshot: SyncStatusSnapshot,
         sectionProfiles: List<SectionProfileEntity>,
@@ -498,7 +631,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             employees = employees,
             query = query,
             statusFilter = statusFilter,
-            designationFilter = designationFilter
+            designationFilter = designationFilter,
+            departmentFilter = departmentFilter
         )
 
         val former = employees
@@ -526,16 +660,15 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             .sortedByDescending { it.count }
 
-        val departmentGroups = employees
-            .groupBy { it.department.ifBlank { "Electroplating" } }
-            .map { (dept, list) ->
-                DepartmentStat(
-                    department = dept,
-                    count = list.size,
-                    activeCount = list.count { it.status == EmploymentStatus.ACTIVE }
-                )
-            }
-            .sortedByDescending { it.count }
+        val byCanonicalDept = employees.groupBy { Department.fromStorageOrAlias(it.department) }
+        val departmentGroups = Department.entries.map { dept ->
+            val list = byCanonicalDept[dept].orEmpty()
+            DepartmentStat(
+                department = dept.displayName,
+                count = list.size,
+                activeCount = list.count { it.status == EmploymentStatus.ACTIVE }
+            )
+        }
 
         val designations = designationGroups.map { it.designation }.sorted()
 
@@ -546,8 +679,41 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 (now - prefs.lastBackupTimestamp) > prefs.backupReminderDays * millisPerDay
             )
 
-        val failedCount = pendingSyncs.count { it.attemptCount > 0 } +
+        val failedPhotoCount = pendingSyncs.count { it.attemptCount > 0 || !it.lastError.isNullOrBlank() } +
             employees.count { it.photoSyncStatus == PhotoSyncStatus.FAILED && pendingSyncs.none { q -> q.employeeId == it.employeeId } }
+
+        val failedEmpSyncCount = syncSnapshot.pendingEmployees.count {
+            it.attemptCount > 0 || !it.lastError.isNullOrBlank()
+        }
+
+        val pendingEmpIds = (
+            syncSnapshot.pendingEmployees.map { it.employeeId } +
+                pendingSyncs.map { it.employeeId }
+            ).toSet()
+
+        val failedEmpIds = (
+            syncSnapshot.pendingEmployees
+                .filter { it.attemptCount > 0 || !it.lastError.isNullOrBlank() }
+                .map { it.employeeId } +
+                pendingSyncs
+                    .filter { it.attemptCount > 0 || !it.lastError.isNullOrBlank() }
+                    .map { it.employeeId } +
+                employees.filter { it.photoSyncStatus == PhotoSyncStatus.FAILED }.map { it.employeeId }
+            ).toSet()
+
+        val hasSectionPending = sectionProfiles.any { it.pendingSync }
+        val isSyncingNow = syncSnapshot.isDirectorySyncing ||
+            syncSnapshot.isPhotoSyncRunning ||
+            syncSnapshot.backgroundSyncProgress != null
+
+        val computedCloudStatus = when {
+            isSyncingNow -> CloudSyncStatus.SYNCING
+            failedEmpSyncCount > 0 || failedPhotoCount > 0 || !syncSnapshot.lastSyncErrorMessage.isNullOrBlank() ->
+                CloudSyncStatus.FAILED
+            syncSnapshot.pendingEmployees.isNotEmpty() || pendingSyncs.isNotEmpty() || hasSectionPending ->
+                CloudSyncStatus.PENDING
+            else -> CloudSyncStatus.SYNCED
+        }
 
         val resolvedSections = if (sectionProfiles.isEmpty()) {
             SectionSlot.defaultEmptyProfiles()
@@ -575,19 +741,27 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             searchResetVersion = searchResetVersion,
             selectedStatusFilter = statusFilter,
             selectedDesignationFilter = designationFilter,
-            isManagementMode = prefs.isManagementModeEnabled,
+            selectedDepartmentFilter = departmentFilter,
+            isManagementMode = prefs.isManagementModeEnabled && prefs.ownerSession != null,
             lastBackupTimestamp = prefs.lastBackupTimestamp,
             lastCloudSyncTimestamp = prefs.lastCloudSyncTimestamp,
             backupReminderDays = prefs.backupReminderDays,
             isBackupOverdue = overdue,
             themeMode = prefs.themeMode,
             pendingPhotoSyncCount = pendingSyncs.size,
-            failedPhotoSyncCount = failedCount,
+            failedPhotoSyncCount = failedPhotoCount,
             pendingEmployeeSyncCount = syncSnapshot.pendingEmployees.size,
+            failedEmployeeSyncCount = failedEmpSyncCount,
+            cloudSyncStatus = computedCloudStatus,
+            lastSyncErrorMessage = syncSnapshot.lastSyncErrorMessage,
+            syncPendingEmployeeIds = pendingEmpIds,
+            syncFailedEmployeeIds = failedEmpIds,
+            realtimeConnectionState = syncSnapshot.realtimeConnectionState,
             isPhotoSyncRunning = syncSnapshot.isPhotoSyncRunning,
             isDirectoryCloudSyncing = syncSnapshot.isDirectorySyncing,
             isSupabaseConfigured = repository.isSupabaseConfigured(),
             isOwnerSignedIn = prefs.ownerSession != null,
+            isAdminLoginRevealed = syncSnapshot.isAdminLoginRevealed,
             ownerEmail = prefs.ownerSession?.email?.takeIf { it.isNotBlank() },
             autoCloudSyncEnabled = prefs.autoCloudSyncEnabled,
             backgroundSyncProgress = syncSnapshot.backgroundSyncProgress,
@@ -610,16 +784,32 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         _selectedDesignationFilter.value = designation
     }
 
+    fun setDepartmentFilter(department: String?) {
+        _selectedDepartmentFilter.value = department?.takeIf { it.isNotBlank() }?.let {
+            Department.fromStorageOrAlias(it).displayName
+        }
+    }
+
     fun clearAllFilters() {
         _searchQuery.value = ""
         _searchResetVersion.value = _searchResetVersion.value + 1
         _selectedStatusFilter.value = null
         _selectedDesignationFilter.value = null
+        _selectedDepartmentFilter.value = null
+    }
+
+    private suspend fun requireAdminAuthorized(): Boolean {
+        val state = uiState.value
+        val authorized = state.isOwnerSignedIn && state.isManagementMode
+        if (!authorized) {
+            _events.emit(UiFeedbackEvent.ShowSnackbar("Owner sign-in required for editing and admin tools."))
+        }
+        return authorized
     }
 
     fun onAppTitleTapped() {
         val now = System.currentTimeMillis()
-        if (now - lastTitleTapTime > 1_800L) {
+        if (now - lastTitleTapTime > 2_500L) {
             titleTapCount = 0
         }
         lastTitleTapTime = now
@@ -627,15 +817,17 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         val currentMode = uiState.value.isManagementMode
         val signedIn = uiState.value.isOwnerSignedIn
+        val alreadyRevealed = uiState.value.isAdminLoginRevealed
         if (titleTapCount in 4..6) {
             val remaining = 7 - titleTapCount
             val action = when {
-                currentMode -> "lock"
-                signedIn -> "unlock"
-                else -> "open Owner Sign In for"
+                currentMode -> "lock editing"
+                signedIn -> "unlock editing"
+                alreadyRevealed -> "open Admin Login"
+                else -> "enable Admin Login"
             }
             viewModelScope.launch {
-                _events.emit(UiFeedbackEvent.ShowSnackbar("$remaining more taps to $action Management Mode"))
+                _events.emit(UiFeedbackEvent.ShowSnackbar("$remaining more tap(s) to $action"))
             }
         } else if (titleTapCount >= 7) {
             titleTapCount = 0
@@ -644,6 +836,10 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             } else if (signedIn) {
                 setManagementMode(true)
             } else {
+                _isAdminLoginRevealed.value = true
+                viewModelScope.launch {
+                    _events.emit(UiFeedbackEvent.ShowSnackbar("Admin Login enabled"))
+                }
                 requestOwnerSignIn("Sign in with your Supabase Owner account to unlock Management Mode.")
             }
         }
@@ -652,6 +848,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun setManagementMode(enabled: Boolean) {
         viewModelScope.launch {
             if (enabled && !uiState.value.isOwnerSignedIn) {
+                _isAdminLoginRevealed.value = true
                 _events.emit(
                     UiFeedbackEvent.RequestOwnerSignIn(
                         "Owner authentication is required before unlocking Management Mode."
@@ -670,6 +867,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun requestOwnerSignIn(reason: String? = null) {
+        _isAdminLoginRevealed.value = true
         _ownerAuthUiState.value = OwnerAuthUiState(isSigningIn = false, errorMessage = null)
         viewModelScope.launch {
             _events.emit(UiFeedbackEvent.RequestOwnerSignIn(reason))
@@ -695,6 +893,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             when (val result = repository.signInOwner(cleanEmail, password)) {
                 is OwnerAuthResult.Success -> {
                     _ownerAuthUiState.value = OwnerAuthUiState(isSigningIn = false, errorMessage = null)
+                    _isAdminLoginRevealed.value = true
                     val signedEmail = result.session.email.ifBlank { cleanEmail }
                     _events.emit(UiFeedbackEvent.OwnerSignedIn(signedEmail))
                     _events.emit(
@@ -717,6 +916,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun signOutOwner() {
         viewModelScope.launch {
             repository.signOutOwner()
+            _isAdminLoginRevealed.value = false
             _ownerAuthUiState.value = OwnerAuthUiState()
             _events.emit(UiFeedbackEvent.ShowSnackbar("Signed out — read-only mode active"))
         }
@@ -774,6 +974,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun cleanOrphanPhotosNow() {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val deleted = withContext(Dispatchers.IO) {
                 repository.pruneOrphanPhotoFiles()
             }
@@ -799,11 +1000,13 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         pendingPhotoUri: Uri?
     ) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
+            val normalizedDepartment = Department.fromStorageOrAlias(department).displayName
             val entity = EmployeeEntity(
                 employeeId = employeeId.trim(),
                 fullName = fullName.trim(),
                 designation = designation.trim(),
-                department = department.trim(),
+                department = normalizedDepartment,
                 photoPath = null,
                 joiningDate = joiningDate.trim(),
                 contactNumber = contactNumber.trim(),
@@ -814,8 +1017,18 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
             when (val result = repository.addEmployee(entity, pendingPhotoUri)) {
                 is AddEmployeeResult.Success -> {
-                    _events.emit(UiFeedbackEvent.EmployeeSaved(savedId = entity.employeeId))
-                    _events.emit(UiFeedbackEvent.ShowSnackbar("Added ID ${entity.employeeId} (${entity.fullName})"))
+                    _events.emit(
+                        UiFeedbackEvent.EmployeeSaved(
+                            savedId = entity.employeeId,
+                            isNewEmployee = true,
+                            department = normalizedDepartment
+                        )
+                    )
+                    _events.emit(
+                        UiFeedbackEvent.ShowSnackbar(
+                            "Added ID ${entity.employeeId} (${entity.fullName}) to $normalizedDepartment"
+                        )
+                    )
                     launch { syncDirectoryWithCloudInternal(showFeedback = false) }
                 }
                 is AddEmployeeResult.DuplicateId -> {
@@ -845,13 +1058,15 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         removeExistingPhoto: Boolean
     ) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
+            val normalizedDepartment = Department.fromStorageOrAlias(department).displayName
             val result = repository.updateEmployee(
                 original = existing,
                 updated = existing.copy(
                     employeeId = employeeId.trim(),
                     fullName = fullName.trim(),
                     designation = designation.trim(),
-                    department = department.trim(),
+                    department = normalizedDepartment,
                     joiningDate = joiningDate.trim(),
                     contactNumber = contactNumber.trim(),
                     remarks = remarks.trim(),
@@ -869,7 +1084,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                     _events.emit(
                         UiFeedbackEvent.EmployeeSaved(
                             savedId = result.savedEmployeeId,
-                            renamedFromId = renamedFrom
+                            renamedFromId = renamedFrom,
+                            isNewEmployee = false,
+                            department = normalizedDepartment
                         )
                     )
                     _events.emit(UiFeedbackEvent.ShowSnackbar("Updated ${fullName.trim()} (ID ${result.savedEmployeeId})"))
@@ -887,6 +1104,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateEmployeePhoto(employee: EmployeeEntity, photoUri: Uri) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val savedPath = repository.updateEmployeePhoto(employee, photoUri)
             if (savedPath != null) {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Photo updated for ${employee.fullName}"))
@@ -899,6 +1117,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun removeEmployeePhoto(employee: EmployeeEntity) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             repository.removeEmployeePhoto(employee)
             _events.emit(UiFeedbackEvent.ShowSnackbar("Photo removed"))
             launch { syncDirectoryWithCloudInternal(showFeedback = false) }
@@ -912,6 +1131,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         departureRemarks: String?
     ) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             when (val result = repository.updateStatus(employee, newStatus, leavingDate, departureRemarks)) {
                 is UpdateEmployeeResult.Success -> {
                     val msg = when (newStatus) {
@@ -934,6 +1154,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteEmployee(employee: EmployeeEntity) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             repository.deleteEmployee(employee.employeeId)
             _events.emit(UiFeedbackEvent.ShowSnackbar("Deleted ${employee.fullName} (${employee.employeeId})"))
             launch { syncDirectoryWithCloudInternal(showFeedback = false) }
@@ -942,6 +1163,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteAllEmployees() {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             repository.deleteAllEmployees()
             _events.emit(UiFeedbackEvent.ShowSnackbar("All employee records cleared"))
         }
@@ -949,6 +1171,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun exportZipToUri(uri: Uri) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
@@ -967,6 +1190,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun exportJsonToUri(uri: Uri) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val json = repository.exportJsonString()
@@ -986,6 +1210,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun exportCsvToUri(uri: Uri) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val csv = repository.exportCsvString()
@@ -1005,6 +1230,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun prepareImportFromUri(uri: Uri, format: ImportSourceFormat) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val parsedResult = withContext(Dispatchers.IO) {
                 runCatching {
                     val cr = getApplication<Application>().contentResolver
@@ -1072,6 +1298,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun prepareImportFromRawText(rawText: String) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val trimmed = rawText.trim()
             if (trimmed.isEmpty()) {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Paste JSON or CSV data first"))
@@ -1125,6 +1352,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         val preview = _importPreviewState.value ?: return
         _importPreviewState.value = null
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val executionResult = if (preview.sourceFormat == ImportSourceFormat.ZIP && preview.zipSourceUri != null) {
                 withContext(Dispatchers.IO) {
                     runCatching {
@@ -1165,11 +1393,148 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    // ---- Excel (.xlsx / .xls) Bulk Employee Import & Template ----
+
+    fun exportExcelTemplateToUri(uri: Uri) {
+        viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = ExcelWorkbookCodec.generateSampleTemplateXlsxBytes()
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(bytes)
+                    } ?: error("Could not open destination file")
+                }
+            }
+            if (result.isSuccess) {
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Sample Excel template (.xlsx) saved"))
+            } else {
+                _events.emit(UiFeedbackEvent.ShowSnackbar("Template export failed: ${result.exceptionOrNull()?.message}"))
+            }
+        }
+    }
+
+    fun prepareExcelImportFromUri(uri: Uri) {
+        viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
+            val fileName = withContext(Dispatchers.IO) {
+                queryUriDisplayMeta(getApplication<Application>().contentResolver, uri)?.displayName
+                    ?: uri.lastPathSegment?.substringAfterLast('/')
+                    ?: "employees.xlsx"
+            }
+            _excelImportState.value = ExcelImportUiState.Parsing(fileName)
+
+            val parsedResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val existingIds = uiState.value.allEmployees.map { it.employeeId }.toSet()
+                    val cr = getApplication<Application>().contentResolver
+                    val raw = cr.openInputStream(uri)?.use { input ->
+                        ExcelWorkbookCodec.parseExcelInputStream(input, fileName)
+                    } ?: error("Could not read selected Excel file.")
+                    ExcelWorkbookCodec.buildPreviewFromRaw(
+                        raw = raw,
+                        fileName = fileName,
+                        existingEmployeeIds = existingIds
+                    )
+                }
+            }
+
+            parsedResult.onSuccess { preview ->
+                if (preview.rows.isEmpty()) {
+                    _excelImportState.value = ExcelImportUiState.Error(
+                        "No employee rows were found inside '$fileName'. Ensure columns are: Employee ID, Name, Phone Number, Designation, Joining Date, Department."
+                    )
+                } else {
+                    _excelImportState.value = ExcelImportUiState.Preview(preview)
+                }
+            }.onFailure { err ->
+                _excelImportState.value = ExcelImportUiState.Error(
+                    err.message ?: "Could not read Excel file '$fileName'. Ensure it is a valid .xlsx or .xls file."
+                )
+            }
+        }
+    }
+
+    fun updateExcelImportRow(rowNumber: Int, updated: ExcelImportRowDraft) {
+        val current = _excelImportState.value as? ExcelImportUiState.Preview ?: return
+        val existingIds = uiState.value.allEmployees.map { it.employeeId }.toSet()
+        val updatedRows = current.data.rows.map { row ->
+            if (row.rowNumber == rowNumber) updated else row
+        }
+        val revalidated = ExcelWorkbookCodec.revalidateDrafts(updatedRows, existingIds)
+        _excelImportState.value = ExcelImportUiState.Preview(
+            current.data.copy(rows = revalidated)
+        )
+    }
+
+    fun removeExcelImportRow(rowNumber: Int) {
+        val current = _excelImportState.value as? ExcelImportUiState.Preview ?: return
+        val existingIds = uiState.value.allEmployees.map { it.employeeId }.toSet()
+        val remaining = current.data.rows.filterNot { it.rowNumber == rowNumber }
+        val revalidated = ExcelWorkbookCodec.revalidateDrafts(remaining, existingIds)
+        _excelImportState.value = ExcelImportUiState.Preview(
+            current.data.copy(rows = revalidated)
+        )
+    }
+
+    fun confirmExcelImport() {
+        val current = _excelImportState.value as? ExcelImportUiState.Preview ?: return
+        val preview = current.data
+        val validRows = preview.validRows
+        if (validRows.isEmpty()) {
+            _excelImportState.value = ExcelImportUiState.Error("No valid employee rows are ready to import. Fix highlighted errors first.")
+            return
+        }
+
+        viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
+            _excelImportState.value = ExcelImportUiState.Importing(
+                fileName = preview.fileName,
+                validCount = validRows.size
+            )
+            val entities = withContext(Dispatchers.Default) {
+                ExcelWorkbookCodec.toEmployeeEntities(validRows)
+            }
+            when (val exec = repository.importExcelEmployees(entities)) {
+                is ImportExecutionResult.Success -> {
+                    val deptCounts = validRows
+                        .mapNotNull { it.resolvedDepartment }
+                        .groupingBy { it }
+                        .eachCount()
+                    val summary = exec.summary
+                    val report = ExcelImportReport(
+                        fileName = preview.fileName,
+                        totalFileRows = preview.totalCount,
+                        importedCount = summary.importedCount,
+                        skippedDuplicateCount = preview.duplicateCount + summary.skippedDuplicateCount,
+                        skippedErrorCount = preview.errorCount,
+                        departmentCounts = deptCounts,
+                        importedIds = entities.map { it.employeeId },
+                        message = "Imported ${summary.importedCount} employee(s) cleanly and queued for Supabase cloud sync."
+                    )
+                    _excelImportState.value = ExcelImportUiState.Completed(report)
+                    _events.emit(UiFeedbackEvent.ShowSnackbar("Excel import complete: ${summary.importedCount} added"))
+                    launch { syncDirectoryWithCloudInternal(showFeedback = false) }
+                }
+                is ImportExecutionResult.Failure -> {
+                    _excelImportState.value = ExcelImportUiState.Error(exec.message)
+                }
+            }
+        }
+    }
+
+    fun dismissExcelImport() {
+        val state = _excelImportState.value
+        if (state is ExcelImportUiState.Parsing || state is ExcelImportUiState.Importing) return
+        _excelImportState.value = ExcelImportUiState.Idle
+    }
+
     // ---- Bulk Employee Photo Import & Cloud Sync ----
 
     fun prepareBulkPhotoImportFromUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             _bulkPhotoImportState.value = BulkPhotoImportUiState.Scanning("Inspecting ${uris.size} selected file(s)...")
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -1199,6 +1564,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun prepareBulkPhotoImportFromFolder(treeUri: Uri) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             _bulkPhotoImportState.value = BulkPhotoImportUiState.Scanning("Scanning selected folder for employee photos...")
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -1236,6 +1602,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             _bulkPhotoImportState.value = BulkPhotoImportUiState.Importing(processed = 0, total = totalTargets)
             val result = runCatching {
                 val rawSummary = repository.applyBulkPhotoImport(
@@ -1365,6 +1732,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun syncPendingPhotosNow() {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             syncPendingPhotosInternal(showFeedback = true)
         }
     }
@@ -1395,6 +1763,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun reRunVerifiedExcelSync(overwriteConflicts: Boolean) {
         viewModelScope.launch {
+            if (!requireAdminAuthorized()) return@launch
             val report = repository.syncVerifiedExcelRoster(overwriteConflicts = overwriteConflicts)
             _verifiedSyncReport.value = report
             if (report.failedCount == 0) {
@@ -1507,6 +1876,12 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (report.schemaHealthy && !report.isOffline && !report.permissionDenied) {
                     settingsStore.setInitialCloudPullDone(true)
                 }
+                _lastSyncErrorMessage.value = when {
+                    report.errorMessage != null -> report.errorMessage
+                    report.failedDetails.isNotEmpty() -> report.failedDetails.first()
+                    report.isFullySynced -> null
+                    else -> null
+                }
                 _storageStats.value = repository.computeStorageStats()
                 if (feedbackForRun && report.summaryMessage.isNotBlank()) {
                     _events.emit(UiFeedbackEvent.ShowSnackbar(report.summaryMessage))
@@ -1515,6 +1890,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             } while (pendingResyncRequested)
             lastReport
         } catch (t: Throwable) {
+            _lastSyncErrorMessage.value = t.message ?: "Supabase sync error"
             if (feedbackForRun) {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Supabase sync error: ${t.message}"))
             }
@@ -1552,11 +1928,13 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         _isPhotoSyncRunning.value = true
         return try {
             val summary = repository.syncPendingPhotos()
+            _lastSyncErrorMessage.value = if (summary.failedCount > 0) summary.message else null
             if (showFeedback && summary.message.isNotBlank()) {
                 _events.emit(UiFeedbackEvent.ShowSnackbar(summary.message))
             }
             summary
         } catch (t: Throwable) {
+            _lastSyncErrorMessage.value = t.message ?: "Photo sync failed"
             if (showFeedback) {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Photo sync failed: ${t.message}"))
             }

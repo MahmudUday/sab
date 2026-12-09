@@ -70,6 +70,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.ui.components.BrandHeader
@@ -91,6 +92,7 @@ fun DirectoryScreen(
     onSearchQueryChange: (String) -> Unit,
     onStatusFilterChange: (EmploymentStatus?) -> Unit,
     onDesignationFilterChange: (String?) -> Unit,
+    onDepartmentFilterChange: (String?) -> Unit,
     onClearFilters: () -> Unit,
     onEmployeeClick: (String) -> Unit,
     onQuickEditEmployee: (EmployeeEntity) -> Unit,
@@ -140,8 +142,13 @@ fun DirectoryScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
+            val activeDeptLabel = uiState.selectedDepartmentFilter
             BrandHeader(
-                subtitle = "Employee Directory • ${uiState.filteredEmployees.size} of ${uiState.totalCount} active roster",
+                subtitle = if (activeDeptLabel != null) {
+                    "$activeDeptLabel • ${uiState.filteredEmployees.size} staff member(s)"
+                } else {
+                    "Employee Directory • ${uiState.filteredEmployees.size} of ${uiState.totalCount} active roster"
+                },
                 isManagementMode = uiState.isManagementMode,
                 onTitleTap = onTitleTap
             )
@@ -280,6 +287,40 @@ fun DirectoryScreen(
                 }
             }
 
+            // Department Pages / Filter Chips (All 7 Departments + Counts)
+            val deptCountMap = remember(uiState.departmentStats) {
+                uiState.departmentStats.associate { it.department to it.count }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "dept_all") {
+                    DirectoryFilterChip(
+                        label = "All Depts",
+                        selected = uiState.selectedDepartmentFilter == null,
+                        onClick = { onDepartmentFilterChange(null) },
+                        testTag = "filter_department_all"
+                    )
+                }
+                items(
+                    items = Department.entries,
+                    key = { "dept_${it.name}" }
+                ) { dept ->
+                    val isSelected = uiState.selectedDepartmentFilter.equals(dept.displayName, ignoreCase = true)
+                    val count = deptCountMap[dept.displayName] ?: 0
+                    DirectoryFilterChip(
+                        label = "${dept.shortLabel} ($count)",
+                        selected = isSelected,
+                        onClick = {
+                            onDepartmentFilterChange(if (isSelected) null else dept.displayName)
+                        },
+                        testTag = "filter_department_${dept.name.lowercase()}"
+                    )
+                }
+            }
+
             // Designation Filter Chips
             if (uiState.availableDesignations.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -314,7 +355,8 @@ fun DirectoryScreen(
 
             val hasActiveFilters = currentSearchText.isNotBlank() ||
                 uiState.selectedStatusFilter != null ||
-                uiState.selectedDesignationFilter != null
+                uiState.selectedDesignationFilter != null ||
+                uiState.selectedDepartmentFilter != null
 
             if (hasActiveFilters) {
                 Row(
@@ -452,6 +494,8 @@ fun DirectoryScreen(
                     ) { employee ->
                         EmployeeRowCard(
                             employee = employee,
+                            isSyncPending = employee.employeeId in uiState.syncPendingEmployeeIds,
+                            isSyncFailed = employee.employeeId in uiState.syncFailedEmployeeIds,
                             onClick = { onEmployeeClick(employee.employeeId) },
                             onQuickEditClick = if (uiState.isManagementMode) {
                                 { onQuickEditEmployee(employee) }

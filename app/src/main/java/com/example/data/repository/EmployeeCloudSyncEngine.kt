@@ -6,9 +6,12 @@ import com.example.data.model.EmployeeSyncAction
 import com.example.data.model.PhotoSyncStatus
 import com.example.data.model.SectionProfileEntity
 import com.example.data.model.SectionSlot
+import com.example.data.remote.PostgresChangeEvent
+import com.example.data.remote.RealtimeOperation
 import com.example.data.remote.RemotePhotoRecord
 import com.example.data.remote.SupabaseConfig
 import com.example.data.remote.SupabaseDatabaseHealth
+import com.example.data.remote.SupabaseEmployeeMapper
 import com.example.data.remote.SupabaseEmployeeRecord
 import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabaseHistoryRecord
@@ -21,6 +24,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.Locale
+
+enum class RealtimeApplyOutcome {
+    APPLIED_UPSERT,
+    APPLIED_DELETE,
+    IGNORED_ECHO,
+    IGNORED_PENDING_LOCAL,
+    NEEDS_FULL_SYNC,
+    NO_OP
+}
 
 data class CloudSyncProgress(
     val stage: String,
@@ -231,15 +243,105 @@ class EmployeeCloudSyncEngine(
         }
     }
 
+    /**
+     * Applies a single Supabase Realtime `postgres_changes` payload directly into Room under [syncMutex],
+     * protecting pending local edits and suppressing self-triggered echoes within [echoWindowMs].
+     */
+    suspend fun applyRealtimeEvent(
+        event: PostgresChangeEvent,
+        recentlyPushedAt: (String) -> Long? = { null },
+        echoWindowMs: Long = 4_000L
+    ): RealtimeApplyOutcome = syncMutex.withLock {
+        val now = System.currentTimeMillis()
+        when (event.table) {
+            "employees" -> {
+                val empId = event.employeeId ?: return@withLock RealtimeApplyOutcome.NO_OP
+                val key = normKey(empId)
+                val pushedAt = recentlyPushedAt(key)
+                if (pushedAt != null && (now - pushedAt) <= echoWindowMs) {
+                    val eventUpdated = event.updatedAtMs
+                    if (eventUpdated == 0L || eventUpdated <= pushedAt + 1_500L) {
+                        return@withLock RealtimeApplyOutcome.IGNORED_ECHO
+                    }
+                }
+
+                val pendingEmp = employeeDao.getPendingEmployeeSyncsOnce()
+                    .any { normKey(it.employeeId) == key }
+                val pendingPhoto = employeeDao.getPendingPhotoSyncsOnce()
+                    .any { normKey(it.employeeId) == key }
+                if (pendingEmp || pendingPhoto) {
+                    return@withLock RealtimeApplyOutcome.IGNORED_PENDING_LOCAL
+                }
+
+                if (event.operation == RealtimeOperation.DELETE) {
+                    val existing = employeeDao.getEmployeeByIdIgnoreCase(empId)
+                    if (existing != null) {
+                        employeeDao.deleteEmployeesLocalCacheOnly(listOf(existing.employeeId))
+                        return@withLock RealtimeApplyOutcome.APPLIED_DELETE
+                    }
+                    return@withLock RealtimeApplyOutcome.NO_OP
+                }
+
+                val remote = SupabaseEmployeeMapper.parseEmployeeMap(event.record)
+                    ?: return@withLock RealtimeApplyOutcome.NEEDS_FULL_SYNC
+                val local = employeeDao.getEmployeeByIdIgnoreCase(remote.employeeId)
+                val keepLocalPhoto = local?.photoPath?.takeIf { localFileExists(it) }
+                if (local == null ||
+                    remote.updatedAt >= local.updatedAt ||
+                    local.remotePhotoUrl != remote.photoUrl ||
+                    local.fullName != remote.fullName ||
+                    local.department != remote.department ||
+                    local.status != remote.status ||
+                    local.contactNumber != remote.contactNumber
+                ) {
+                    employeeDao.applyRemoteCloudPullAtomic(
+                        upserts = listOf(
+                            remote.toEntity(
+                                existingLocal = local,
+                                localPhotoPathToKeep = keepLocalPhoto
+                            )
+                        ),
+                        historyToInsert = emptyList()
+                    )
+                    return@withLock RealtimeApplyOutcome.APPLIED_UPSERT
+                }
+                RealtimeApplyOutcome.NO_OP
+            }
+            "section_profiles" -> {
+                val remoteSlot = SupabaseEmployeeMapper.parseSectionProfileMap(event.record)
+                    ?: return@withLock RealtimeApplyOutcome.NEEDS_FULL_SYNC
+                val localSlot = employeeDao.getSectionProfile(remoteSlot.slotKey)
+                if (localSlot != null && localSlot.pendingSync) {
+                    return@withLock RealtimeApplyOutcome.IGNORED_PENDING_LOCAL
+                }
+                if (localSlot == null || remoteSlot.updatedAt >= localSlot.updatedAt) {
+                    val keepPhoto = localSlot?.photoPath?.takeIf { localFileExists(it) }
+                    employeeDao.upsertSectionProfile(
+                        remoteSlot.toEntity(
+                            existingLocal = localSlot,
+                            localPhotoPathToKeep = keepPhoto
+                        )
+                    )
+                    return@withLock RealtimeApplyOutcome.APPLIED_UPSERT
+                }
+                RealtimeApplyOutcome.NO_OP
+            }
+            "employee_photos", "status_history" -> RealtimeApplyOutcome.NEEDS_FULL_SYNC
+            else -> RealtimeApplyOutcome.NO_OP
+        }
+    }
+
     suspend fun syncWithSupabase(
         isInitialInstallPull: Boolean = false,
         photoSyncSummary: PhotoSyncSummary? = null,
         precheckedHealth: SupabaseDatabaseHealth? = null,
+        onCloudWriteCommitted: (Set<String>) -> Unit = {},
         onProgress: (CloudSyncProgress) -> Unit = {}
     ): CloudDirectorySyncReport =
         syncMutex.withLock {
             val now = System.currentTimeMillis()
             val pendingQueue = employeeDao.getPendingEmployeeSyncsOnce()
+            val pendingByKey = pendingQueue.associateBy { normKey(it.employeeId) }
             val photoUploaded = photoSyncSummary?.uploadedCount ?: 0
             val photoDeduplicated = photoSyncSummary?.deduplicatedCount ?: 0
             val photoFailedFromUpload = photoSyncSummary?.failedCount ?: 0
@@ -817,13 +919,16 @@ class EmployeeCloudSyncEngine(
                                 if (k in cloudActionWasMigration) migratedToCloud++ else patchedRemoteFields++
                             } else {
                                 failedCloudKeys.add(k)
+                                val prevAttempts = pendingByKey[k]?.attemptCount ?: 0
                                 val errText = singleRes.exceptionOrNull()?.message ?: "Upsert failed"
                                 accumulatedErrors.add("Employee ID ${rec.employeeId}: $errText")
                                 employeeDao.upsertPendingEmployeeSync(
                                     com.example.data.model.PendingEmployeeSyncEntity(
                                         employeeId = rec.employeeId,
                                         action = EmployeeSyncAction.UPSERT,
+                                        attemptCount = prevAttempts + 1,
                                         lastError = errText,
+                                        enqueuedAt = pendingByKey[k]?.enqueuedAt ?: now,
                                         lastAttemptAt = now
                                     )
                                 )
@@ -879,6 +984,10 @@ class EmployeeCloudSyncEngine(
                     if (key !in failedCloudKeys) {
                         employeeDao.deletePendingEmployeeSync(empId)
                     }
+                }
+                val committedKeys = succeededCloudKeys + deletedKeys
+                if (committedKeys.isNotEmpty()) {
+                    onCloudWriteCommitted(committedKeys)
                 }
             }
 
