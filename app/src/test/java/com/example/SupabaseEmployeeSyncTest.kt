@@ -566,6 +566,40 @@ class SupabaseEmployeeSyncTest {
         assertFalse(fallbackReport.sectionProfilesTableAvailable)
     }
 
+    @Test
+    fun pullEssentialCloudRosterFirstCommitsEmployeesUrlsAndSectionsWithoutBucketCrawl() = runBlocking {
+        fakeDao.insertSectionProfilesIgnore(SectionSlot.defaultEmptyProfiles(now = 100L))
+        fakeEmployeeTransport.remoteEmployees["237"] = SupabaseEmployeeRecord(
+            employeeId = "237",
+            fullName = "Anower Hossain",
+            designation = "Tech Leader",
+            contactNumber = "01861748157",
+            photoUrl = "https://supabase.test/storage/v1/object/public/employee-photos/employees/237/hash237.jpg",
+            photoHash = "hash237",
+            photoUpdatedAt = 5000L,
+            updatedAt = 9000L
+        )
+        fakeEmployeeTransport.remoteSectionProfiles["chinese_boss_01"] = SupabaseSectionProfileRecord(
+            slotKey = "chinese_boss_01",
+            slotTitle = "Chinese Boss 01",
+            displayOrder = 1,
+            fullName = "Lin Ming",
+            updatedAt = 9000L
+        )
+
+        val res = createEngine(canWriteToCloud = { false }).pullEssentialCloudRosterFirst()
+        assertTrue(res.isSuccess)
+        val summary = res.getOrThrow()
+        assertEquals(1, summary.remoteEmployeesCount)
+        assertEquals(1, summary.pulledToDeviceCount)
+        assertEquals(1, summary.linkedRemotePhotosCount)
+        assertEquals(1, summary.sectionProfilesSyncedCount)
+
+        val emp = fakeDao.getEmployeeById("237")!!
+        assertEquals("https://supabase.test/storage/v1/object/public/employee-photos/employees/237/hash237.jpg", emp.remotePhotoUrl)
+        assertEquals("Lin Ming", fakeDao.getSectionProfile("chinese_boss_01")?.fullName)
+    }
+
     private class FakeSupabaseEmployeeTransport : SupabaseEmployeeTransport {
         val remoteEmployees = linkedMapOf<String, SupabaseEmployeeRecord>()
         val remoteHistory = mutableListOf<SupabaseHistoryRecord>()

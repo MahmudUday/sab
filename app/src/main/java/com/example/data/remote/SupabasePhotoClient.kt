@@ -5,6 +5,8 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 data class RemotePhotoRecord(
     val employeeId: String,
@@ -163,12 +165,13 @@ class HttpUrlConnectionSupabaseClient(
 ) : SupabasePhotoTransport {
 
     companion object {
-        private const val CONNECT_TIMEOUT_MS = 12_000
-        private const val READ_TIMEOUT_MS = 25_000
+        private const val CONNECT_TIMEOUT_MS = 8_000
+        private const val READ_TIMEOUT_MS = 18_000
         private const val MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
         private const val LIST_PAGE_LIMIT = 1000
         private const val MAX_FOLDER_DEPTH = 3
         private const val MAX_FOLDERS_SCANNED = 300
+        private const val STORAGE_LIST_CONCURRENCY = 4
     }
 
     override fun isConfigured(): Boolean = SupabaseConfig.isConfigured
@@ -339,36 +342,68 @@ class HttpUrlConnectionSupabaseClient(
     private fun listBucketObjectsForBucket(bucketName: String): List<RemotePhotoRecord> {
         val results = mutableListOf<RemotePhotoRecord>()
         val foldersEndpoint = "${SupabaseConfig.baseUrl}/storage/v1/object/list/$bucketName"
-        val queue = ArrayDeque<Pair<String, Int>>()
         val visited = mutableSetOf<String>()
-        queue.addLast("" to 0)
+        var frontier = listOf("" to 0)
+        val pool = Executors.newFixedThreadPool(STORAGE_LIST_CONCURRENCY)
 
-        while (queue.isNotEmpty() && visited.size < MAX_FOLDERS_SCANNED) {
-            val (prefix, depth) = queue.removeFirst()
-            if (!visited.add(prefix)) continue
+        try {
+            while (frontier.isNotEmpty() && visited.size < MAX_FOLDERS_SCANNED) {
+                val batch = frontier.filter { (prefix, _) -> visited.add(prefix) }
+                if (batch.isEmpty()) break
+                val nextFrontier = mutableListOf<Pair<String, Int>>()
 
-            var offset = 0
-            while (true) {
-                val pageJson = listFolderRaw(foldersEndpoint, prefix, LIST_PAGE_LIMIT, offset)
-                results.addAll(
-                    SupabasePayloadMapper.parseStorageListObjectNames(pageJson, prefix) { path ->
-                        SupabaseConfig.buildPublicObjectUrl(path, bucketName)
-                    }
-                )
-                if (depth < MAX_FOLDER_DEPTH) {
-                    SupabasePayloadMapper.extractSubfolderNames(pageJson).forEach { folderName ->
-                        val nextPrefix = if (prefix.isEmpty()) folderName else "$prefix/$folderName"
-                        if (nextPrefix !in visited) {
-                            queue.addLast(nextPrefix to (depth + 1))
+                if (batch.size == 1) {
+                    val (prefix, depth) = batch.first()
+                    val (recs, subFolders) = scanSingleBucketFolder(foldersEndpoint, bucketName, prefix, depth)
+                    results.addAll(recs)
+                    subFolders.forEach { if (it.first !in visited) nextFrontier.add(it) }
+                } else {
+                    val futures = pool.invokeAll(
+                        batch.map { (prefix, depth) ->
+                            Callable { scanSingleBucketFolder(foldersEndpoint, bucketName, prefix, depth) }
                         }
+                    )
+                    futures.forEach { future ->
+                        val (recs, subFolders) = future.get()
+                        results.addAll(recs)
+                        subFolders.forEach { if (it.first !in visited) nextFrontier.add(it) }
                     }
                 }
-                val itemCount = SupabasePayloadMapper.rawObjectArrayCount(pageJson)
-                if (itemCount < LIST_PAGE_LIMIT) break
-                offset += LIST_PAGE_LIMIT
+                frontier = nextFrontier.take((MAX_FOLDERS_SCANNED - visited.size).coerceAtLeast(0))
             }
+        } finally {
+            pool.shutdownNow()
         }
         return results
+    }
+
+    private fun scanSingleBucketFolder(
+        foldersEndpoint: String,
+        bucketName: String,
+        prefix: String,
+        depth: Int
+    ): Pair<List<RemotePhotoRecord>, List<Pair<String, Int>>> {
+        val recs = mutableListOf<RemotePhotoRecord>()
+        val subFolders = mutableListOf<Pair<String, Int>>()
+        var offset = 0
+        while (true) {
+            val pageJson = listFolderRaw(foldersEndpoint, prefix, LIST_PAGE_LIMIT, offset)
+            recs.addAll(
+                SupabasePayloadMapper.parseStorageListObjectNames(pageJson, prefix) { path ->
+                    SupabaseConfig.buildPublicObjectUrl(path, bucketName)
+                }
+            )
+            if (depth < MAX_FOLDER_DEPTH) {
+                SupabasePayloadMapper.extractSubfolderNames(pageJson).forEach { folderName ->
+                    val nextPrefix = if (prefix.isEmpty()) folderName else "$prefix/$folderName"
+                    subFolders.add(nextPrefix to (depth + 1))
+                }
+            }
+            val itemCount = SupabasePayloadMapper.rawObjectArrayCount(pageJson)
+            if (itemCount < LIST_PAGE_LIMIT) break
+            offset += LIST_PAGE_LIMIT
+        }
+        return recs to subFolders
     }
 
     private fun listFolderRaw(endpoint: String, prefix: String, limit: Int, offset: Int): String {
@@ -451,6 +486,8 @@ class HttpUrlConnectionSupabaseClient(
             requestMethod = method
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
+            useCaches = false
+            setRequestProperty("Connection", "Keep-Alive")
             setRequestProperty("apikey", SupabaseConfig.anonKey)
             SupabaseConfig.resolveAuthorizationHeader(accessTokenProvider())?.let { auth ->
                 setRequestProperty("Authorization", auth)

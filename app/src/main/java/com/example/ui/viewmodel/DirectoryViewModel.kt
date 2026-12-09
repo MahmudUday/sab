@@ -44,6 +44,7 @@ import com.example.data.repository.ImportExecutionResult
 import com.example.data.repository.PhotoSyncSummary
 import com.example.data.repository.SearchMatcher
 import com.example.data.repository.SelectedPhotoFile
+import com.example.data.repository.StorageCacheStats
 import com.example.data.repository.UpdateEmployeeResult
 import com.example.data.repository.VerifiedRosterSyncReport
 import com.example.ui.theme.ThemeMode
@@ -115,6 +116,9 @@ data class DirectoryUiState(
     val isSupabaseConfigured: Boolean = false,
     val isOwnerSignedIn: Boolean = false,
     val ownerEmail: String? = null,
+    val autoCloudSyncEnabled: Boolean = true,
+    val backgroundSyncProgress: CloudSyncProgress? = null,
+    val storageStats: StorageCacheStats = StorageCacheStats(),
     val isLoading: Boolean = true
 )
 
@@ -188,6 +192,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _isPhotoSyncRunning = MutableStateFlow(false)
     private val _isDirectoryCloudSyncing = MutableStateFlow(false)
+    private val _backgroundSyncProgress = MutableStateFlow<CloudSyncProgress?>(null)
+    private val _storageStats = MutableStateFlow(StorageCacheStats())
 
     @Volatile
     private var pendingResyncRequested = false
@@ -215,16 +221,26 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         val pendingPhotos: List<PendingPhotoSyncEntity>,
         val isPhotoSyncRunning: Boolean,
         val pendingEmployees: List<PendingEmployeeSyncEntity>,
-        val isDirectorySyncing: Boolean
+        val isDirectorySyncing: Boolean,
+        val backgroundSyncProgress: CloudSyncProgress?,
+        val storageStats: StorageCacheStats
     )
+
+    private val backgroundTelemetryFlow = combine(
+        _backgroundSyncProgress,
+        _storageStats
+    ) { bgProgress, stats ->
+        bgProgress to stats
+    }
 
     private val syncStatusFlow = combine(
         repository.pendingPhotoSyncs,
         _isPhotoSyncRunning,
         repository.pendingEmployeeSyncs,
-        _isDirectoryCloudSyncing
-    ) { pendingPhotos, photoRunning, pendingEmployees, dirSyncing ->
-        SyncStatusSnapshot(pendingPhotos, photoRunning, pendingEmployees, dirSyncing)
+        _isDirectoryCloudSyncing,
+        backgroundTelemetryFlow
+    ) { pendingPhotos, photoRunning, pendingEmployees, dirSyncing, (bgProgress, stats) ->
+        SyncStatusSnapshot(pendingPhotos, photoRunning, pendingEmployees, dirSyncing, bgProgress, stats)
     }
 
     private data class FilterCriteria(
@@ -312,11 +328,20 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             } else {
                 _verifiedSyncReport.value = repository.loadLastVerifiedRosterReport()
             }
-            repository.pruneOrphanPhotoFiles()
+
             if (repository.isSupabaseConfigured()) {
-                launch { syncDirectoryWithCloudInternal(showFeedback = false) }
+                if (!prefs.hasCompletedInitialCloudPull) {
+                    launch { runFastFirstInstallSyncPipeline() }
+                } else if (prefs.autoCloudSyncEnabled) {
+                    launch { syncDirectoryWithCloudInternal(showFeedback = false) }
+                }
             } else if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
                 launch { syncPendingPhotosInternal(showFeedback = false) }
+            }
+
+            launch(Dispatchers.IO) {
+                repository.pruneOrphanPhotoFiles()
+                _storageStats.value = repository.computeStorageStats()
             }
         }
         registerNetworkSyncObserver()
@@ -343,12 +368,17 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     viewModelScope.launch {
+                        val prefs = settingsStore.preferencesFlow.first()
                         val hasPending = repository.pendingPhotoSyncs.first().isNotEmpty() ||
                             repository.pendingEmployeeSyncs.first().isNotEmpty() ||
-                            !settingsStore.preferencesFlow.first().hasCompletedInitialCloudPull ||
+                            !prefs.hasCompletedInitialCloudPull ||
                             uiState.value.failedPhotoSyncCount > 0
-                        if (hasPending && repository.isSupabaseConfigured()) {
-                            syncDirectoryWithCloudInternal(showFeedback = false)
+                        if (hasPending && prefs.autoCloudSyncEnabled && repository.isSupabaseConfigured()) {
+                            if (!prefs.hasCompletedInitialCloudPull) {
+                                runFastFirstInstallSyncPipeline()
+                            } else {
+                                syncDirectoryWithCloudInternal(showFeedback = false)
+                            }
                         }
                     }
                 }
@@ -356,12 +386,17 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                     if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                         viewModelScope.launch {
+                            val prefs = settingsStore.preferencesFlow.first()
                             val hasPending = repository.pendingPhotoSyncs.first().isNotEmpty() ||
                                 repository.pendingEmployeeSyncs.first().isNotEmpty() ||
-                                !settingsStore.preferencesFlow.first().hasCompletedInitialCloudPull ||
+                                !prefs.hasCompletedInitialCloudPull ||
                                 uiState.value.failedPhotoSyncCount > 0
-                            if (hasPending && repository.isSupabaseConfigured()) {
-                                syncDirectoryWithCloudInternal(showFeedback = false)
+                            if (hasPending && prefs.autoCloudSyncEnabled && repository.isSupabaseConfigured()) {
+                                if (!prefs.hasCompletedInitialCloudPull) {
+                                    runFastFirstInstallSyncPipeline()
+                                } else {
+                                    syncDirectoryWithCloudInternal(showFeedback = false)
+                                }
                             }
                         }
                     }
@@ -554,6 +589,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             isSupabaseConfigured = repository.isSupabaseConfigured(),
             isOwnerSignedIn = prefs.ownerSession != null,
             ownerEmail = prefs.ownerSession?.email?.takeIf { it.isNotBlank() },
+            autoCloudSyncEnabled = prefs.autoCloudSyncEnabled,
+            backgroundSyncProgress = syncSnapshot.backgroundSyncProgress,
+            storageStats = syncSnapshot.storageStats,
             isLoading = false
         )
     }
@@ -695,6 +733,57 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             settingsStore.setThemeMode(mode)
+        }
+    }
+
+    fun setAutoCloudSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setAutoCloudSyncEnabled(enabled)
+            _events.emit(
+                UiFeedbackEvent.ShowSnackbar(
+                    if (enabled) "Auto cloud sync enabled" else "Background auto-sync paused (manual sync remains active)"
+                )
+            )
+            if (enabled && repository.isSupabaseConfigured()) {
+                launch { syncDirectoryWithCloudInternal(showFeedback = false) }
+            }
+        }
+    }
+
+    fun refreshStorageStats() {
+        viewModelScope.launch {
+            _storageStats.value = repository.computeStorageStats()
+        }
+    }
+
+    fun clearImageCache() {
+        viewModelScope.launch {
+            val cleared = repository.clearImageCache()
+            _storageStats.value = repository.computeStorageStats()
+            _events.emit(
+                UiFeedbackEvent.ShowSnackbar(
+                    if (cleared) {
+                        "Image cache cleared cleanly (offline records & photos preserved)"
+                    } else {
+                        "Could not clear image cache"
+                    }
+                )
+            )
+        }
+    }
+
+    fun cleanOrphanPhotosNow() {
+        viewModelScope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                repository.pruneOrphanPhotoFiles()
+            }
+            _storageStats.value = repository.computeStorageStats()
+            val msg = if (deleted > 0) {
+                "Removed $deleted unused local photo file(s)"
+            } else {
+                "Photo storage is already clean — no unused files found"
+            }
+            _events.emit(UiFeedbackEvent.ShowSnackbar(msg))
         }
     }
 
@@ -1285,11 +1374,20 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _isPhotoSyncRunning.value = true
             try {
-                val summary = repository.recoverPhotosFromSupabase()
+                val summary = repository.recoverPhotosFromSupabase { done, total, detail ->
+                    _backgroundSyncProgress.value = CloudSyncProgress(
+                        stage = "Downloading Offline Photos",
+                        detail = detail,
+                        processed = done,
+                        total = total
+                    )
+                }
+                _storageStats.value = repository.computeStorageStats()
                 _events.emit(UiFeedbackEvent.ShowSnackbar(summary.message))
             } catch (t: Throwable) {
                 _events.emit(UiFeedbackEvent.ShowSnackbar("Recovery failed: ${t.message}"))
             } finally {
+                _backgroundSyncProgress.value = null
                 _isPhotoSyncRunning.value = false
             }
         }
@@ -1318,13 +1416,66 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         val now = System.currentTimeMillis()
         if (lastCloudSyncFinishedAt > 0L && (now - lastCloudSyncFinishedAt) < minIntervalMs) return
         viewModelScope.launch {
-            syncDirectoryWithCloudInternal(showFeedback = false)
+            val prefs = settingsStore.preferencesFlow.first()
+            if (!prefs.hasCompletedInitialCloudPull) {
+                runFastFirstInstallSyncPipeline()
+            } else if (prefs.autoCloudSyncEnabled) {
+                syncDirectoryWithCloudInternal(showFeedback = false)
+            }
         }
     }
 
     fun syncDirectoryWithCloud(showFeedback: Boolean = true) {
         viewModelScope.launch {
             syncDirectoryWithCloudInternal(showFeedback = showFeedback)
+        }
+    }
+
+    private suspend fun runFastFirstInstallSyncPipeline() {
+        if (_isDirectoryCloudSyncing.value) return
+        _backgroundSyncProgress.value = CloudSyncProgress(
+            stage = "Fast Cloud Sync",
+            detail = "Loading directory profiles...",
+            processed = 0,
+            total = 3
+        )
+        val outcome = try {
+            repository.performFastFirstInstallSync { progress ->
+                _backgroundSyncProgress.value = progress
+            }
+        } catch (_: Throwable) {
+            _backgroundSyncProgress.value = null
+            syncDirectoryWithCloudInternal(showFeedback = false)
+            return
+        }
+
+        if (outcome.usedFastEssentialPull) {
+            lastCloudSyncFinishedAt = System.currentTimeMillis()
+            // Non-blocking background stage: cache missing offline photos progressively
+            try {
+                _backgroundSyncProgress.value = CloudSyncProgress(
+                    stage = "Caching Offline Photos",
+                    detail = "Downloading missing employee photos in background...",
+                    processed = 0,
+                    total = 0
+                )
+                repository.recoverMissingLocalPhotosFast { done, total, detail ->
+                    _backgroundSyncProgress.value = CloudSyncProgress(
+                        stage = "Caching Offline Photos",
+                        detail = detail,
+                        processed = done,
+                        total = total
+                    )
+                }
+                _storageStats.value = repository.computeStorageStats()
+            } finally {
+                _backgroundSyncProgress.value = null
+            }
+        } else {
+            _backgroundSyncProgress.value = null
+            if (outcome.needsFullMigrationOrAudit) {
+                syncDirectoryWithCloudInternal(showFeedback = false)
+            }
         }
     }
 
@@ -1345,7 +1496,10 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.updateOwnerSession(prefs.ownerSession)
                 val report = repository.syncDirectoryWithSupabase(
                     isInitialInstallPull = !prefs.hasCompletedInitialCloudPull,
-                    onProgress = { progress -> _cloudSyncProgress.value = progress }
+                    onProgress = { progress ->
+                        _cloudSyncProgress.value = progress
+                        _backgroundSyncProgress.value = progress
+                    }
                 )
                 lastReport = report
                 _cloudSyncReport.value = report
@@ -1353,6 +1507,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (report.schemaHealthy && !report.isOffline && !report.permissionDenied) {
                     settingsStore.setInitialCloudPullDone(true)
                 }
+                _storageStats.value = repository.computeStorageStats()
                 if (feedbackForRun && report.summaryMessage.isNotBlank()) {
                     _events.emit(UiFeedbackEvent.ShowSnackbar(report.summaryMessage))
                 }
@@ -1368,6 +1523,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             pendingResyncRequested = false
             pendingResyncFeedback = false
             _cloudSyncProgress.value = null
+            _backgroundSyncProgress.value = null
             _isDirectoryCloudSyncing.value = false
         }
     }

@@ -859,8 +859,8 @@ class HttpUrlConnectionSupabaseEmployeeClient(
 ) : SupabaseEmployeeTransport {
 
     companion object {
-        private const val CONNECT_TIMEOUT_MS = 12_000
-        private const val READ_TIMEOUT_MS = 25_000
+        private const val CONNECT_TIMEOUT_MS = 8_000
+        private const val READ_TIMEOUT_MS = 18_000
         private const val UPSERT_BATCH_SIZE = 50
     }
 
@@ -1126,6 +1126,8 @@ class HttpUrlConnectionSupabaseEmployeeClient(
             requestMethod = method
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
+            useCaches = false
+            setRequestProperty("Connection", "Keep-Alive")
             setRequestProperty("apikey", SupabaseConfig.anonKey)
             SupabaseConfig.resolveAuthorizationHeader(accessTokenProvider())?.let { auth ->
                 setRequestProperty("Authorization", auth)

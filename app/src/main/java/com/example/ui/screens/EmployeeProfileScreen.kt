@@ -44,7 +44,6 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,8 +51,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,7 +84,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EmployeeProfileScreen(
     employeesInOrder: List<EmployeeEntity>,
@@ -168,7 +164,7 @@ fun EmployeeProfileScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 720.dp)
@@ -178,81 +174,84 @@ fun EmployeeProfileScreen(
                         elevated = true,
                         accentBorder = if (isManagementMode) sabColors.accent else null
                     )
+                    .defaultMinSize(minHeight = 56.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("profile_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Employee Profile",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (effectiveList.size > 1) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Text(
-                                text = "Employee Profile",
-                                style = MaterialTheme.typography.titleLarge,
+                                text = "${pagerState.currentPage + 1} / ${effectiveList.size}",
+                                style = SabNumericBadgeStyle,
+                                color = sabColors.silver,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (effectiveList.size > 1) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    Text(
-                                        text = "${pagerState.currentPage + 1} / ${effectiveList.size}",
-                                        style = SabNumericBadgeStyle,
-                                        color = sabColors.silver,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("profile_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Back"
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
-                    },
-                    actions = {
-                        if (isManagementMode && currentEmployee != null) {
-                            IconButton(
-                                onClick = { onEditClick(currentEmployee) },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("profile_top_edit_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Edit,
-                                    contentDescription = "Edit employee",
-                                    tint = sabColors.accent
-                                )
-                            }
-                            IconButton(
-                                onClick = { showDeleteConfirm = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("profile_top_delete_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Delete employee",
-                                    tint = sabColors.statusTerminated
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground
-                    )
-                )
+                    }
+                }
+
+                if (isManagementMode && currentEmployee != null) {
+                    IconButton(
+                        onClick = { onEditClick(currentEmployee) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("profile_top_edit_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Edit employee",
+                            tint = sabColors.accent
+                        )
+                    }
+                    IconButton(
+                        onClick = { showDeleteConfirm = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("profile_top_delete_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete employee",
+                            tint = sabColors.statusTerminated
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
             }
 
             if (effectiveList.isEmpty()) {

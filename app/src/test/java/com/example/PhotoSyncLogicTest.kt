@@ -408,6 +408,44 @@ class PhotoSyncLogicTest {
         assertEquals(0, fakeSupabase.uploadCalls)
     }
 
+    @Test
+    fun recoverMissingLocalPhotosFastDownloadsOnlyMissingOfflineFiles() = runBlocking {
+        val cachedFile = File(tempDir, "emp_701.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        fakeDao.insertEmployee(
+            EmployeeEntity(
+                employeeId = "701",
+                fullName = "Already Cached",
+                designation = "Operator",
+                photoPath = cachedFile.absolutePath,
+                photoHash = "h701",
+                remotePhotoUrl = "https://supabase.test/employees/701/h701.jpg",
+                photoSyncStatus = PhotoSyncStatus.SYNCED,
+                status = EmploymentStatus.ACTIVE
+            )
+        )
+        fakeDao.insertEmployee(
+            EmployeeEntity(
+                employeeId = "702",
+                fullName = "Missing Local File",
+                designation = "Operator",
+                photoPath = null,
+                photoHash = "h702",
+                remotePhotoUrl = "https://supabase.test/employees/702/h702.jpg",
+                photoSyncStatus = PhotoSyncStatus.SYNCED,
+                status = EmploymentStatus.ACTIVE
+            )
+        )
+        fakeSupabase.storageObjects["employees/702/h702.jpg"] = byteArrayOf(10, 20, 30, 40)
+
+        isDeviceOnline = true
+        val summary = createEngine().recoverMissingLocalPhotosFast()
+
+        assertEquals(1, summary.downloadedCount)
+        assertEquals(0, summary.failedCount)
+        assertEquals(1, fakeSupabase.downloadCalls)
+        assertNotNull(fakeDao.getEmployeeById("702")?.photoPath)
+    }
+
     private class FakeSupabasePhotoTransport : SupabasePhotoTransport {
         val storageObjects = mutableMapOf<String, ByteArray>()
         val remoteTable = mutableMapOf<String, RemotePhotoRecord>()

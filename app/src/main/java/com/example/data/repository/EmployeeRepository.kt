@@ -32,12 +32,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import coil.imageLoader
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+data class StorageCacheStats(
+    val coilCacheBytes: Long = 0L,
+    val offlinePhotoBytes: Long = 0L,
+    val offlinePhotoCount: Int = 0
+)
+
+data class FastFirstInstallOutcome(
+    val usedFastEssentialPull: Boolean,
+    val essentialSummary: EmployeeCloudSyncEngine.EssentialPullSummary? = null,
+    val needsFullMigrationOrAudit: Boolean = false
+)
 
 sealed class AddEmployeeResult {
     data object Success : AddEmployeeResult()
@@ -930,9 +943,63 @@ class EmployeeRepository(
         photoSyncEngine.syncPendingPhotos()
     }
 
-    suspend fun recoverPhotosFromSupabase(): CloudRecoverySummary = withContext(Dispatchers.IO) {
+    suspend fun recoverPhotosFromSupabase(
+        onProgress: (processed: Int, total: Int, detail: String) -> Unit = { _, _, _ -> }
+    ): CloudRecoverySummary = withContext(Dispatchers.IO) {
         ensureFreshOwnerSession()
-        photoSyncEngine.recoverPhotosFromSupabase()
+        photoSyncEngine.recoverPhotosFromSupabase(onProgress = onProgress)
+    }
+
+    suspend fun recoverMissingLocalPhotosFast(
+        onProgress: (processed: Int, total: Int, detail: String) -> Unit = { _, _, _ -> }
+    ): CloudRecoverySummary = withContext(Dispatchers.IO) {
+        ensureFreshOwnerSession()
+        photoSyncEngine.recoverMissingLocalPhotosFast(onProgress = onProgress)
+    }
+
+    suspend fun performFastFirstInstallSync(
+        onProgress: (CloudSyncProgress) -> Unit = {}
+    ): FastFirstInstallOutcome = withContext(Dispatchers.IO) {
+        ensureFreshOwnerSession()
+        ensureDefaultSectionSlots()
+        if (!supabaseEmployeeClient.isConfigured() || !isNetworkConnected()) {
+            return@withContext FastFirstInstallOutcome(usedFastEssentialPull = false)
+        }
+        val pendingEmployees = employeeDao.getPendingEmployeeSyncsOnce()
+        val pendingPhotos = employeeDao.getPendingPhotoSyncsOnce()
+        if (cachedOwnerSession != null && (pendingEmployees.isNotEmpty() || pendingPhotos.isNotEmpty())) {
+            return@withContext FastFirstInstallOutcome(
+                usedFastEssentialPull = false,
+                needsFullMigrationOrAudit = true
+            )
+        }
+
+        val fastResult = cloudSyncEngine.pullEssentialCloudRosterFirst(onProgress)
+        fastResult.fold(
+            onSuccess = { summary ->
+                if (summary.remoteEmployeesCount > 0) {
+                    settingsStore?.setInitialCloudPullDone(true)
+                    settingsStore?.setLastCloudSyncTimestamp(System.currentTimeMillis())
+                    FastFirstInstallOutcome(
+                        usedFastEssentialPull = true,
+                        essentialSummary = summary,
+                        needsFullMigrationOrAudit = false
+                    )
+                } else {
+                    FastFirstInstallOutcome(
+                        usedFastEssentialPull = false,
+                        essentialSummary = summary,
+                        needsFullMigrationOrAudit = cachedOwnerSession != null
+                    )
+                }
+            },
+            onFailure = {
+                FastFirstInstallOutcome(
+                    usedFastEssentialPull = false,
+                    needsFullMigrationOrAudit = true
+                )
+            }
+        )
     }
 
     suspend fun syncDirectoryWithSupabase(
@@ -1000,7 +1067,10 @@ class EmployeeRepository(
 
         var finalReport = report
         if (report.schemaHealthy && !report.permissionDenied && !report.isOffline && report.isConfigured) {
-            val recovery = photoSyncEngine.recoverPhotosFromSupabase { done, total, detail ->
+            val preloadedRecords = report.syncedRemotePhotos.takeIf { it.isNotEmpty() }
+            val recovery = photoSyncEngine.recoverPhotosFromSupabase(
+                preloadedRemoteRecords = preloadedRecords
+            ) { done, total, detail ->
                 onProgress(
                     CloudSyncProgress(
                         stage = "Caching Cloud Photos",
@@ -1029,6 +1099,52 @@ class EmployeeRepository(
             )
         )
         finalReport
+    }
+
+    suspend fun computeStorageStats(): StorageCacheStats = withContext(Dispatchers.IO) {
+        val coilDir = File(context.cacheDir, "coil_image_cache")
+        val coilBytes = directorySizeBytes(coilDir)
+
+        val photoDir = photoStorageDir()
+        var photoBytes = 0L
+        var photoCount = 0
+        photoDir.listFiles()?.forEach { file ->
+            if (file.isFile) {
+                photoBytes += file.length()
+                photoCount++
+            }
+        }
+        StorageCacheStats(
+            coilCacheBytes = coilBytes,
+            offlinePhotoBytes = photoBytes,
+            offlinePhotoCount = photoCount
+        )
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    suspend fun clearImageCache(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val loader = context.applicationContext.imageLoader
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun directorySizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        var sum = 0L
+        val stack = ArrayDeque<File>()
+        stack.addLast(dir)
+        while (stack.isNotEmpty()) {
+            val curr = stack.removeLast()
+            if (curr.isFile) {
+                sum += curr.length()
+            } else if (curr.isDirectory) {
+                curr.listFiles()?.forEach { stack.addLast(it) }
+            }
+        }
+        return sum
     }
 
     private fun backupStorageDir(): File {

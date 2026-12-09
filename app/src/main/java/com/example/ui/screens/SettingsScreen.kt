@@ -42,6 +42,13 @@ import androidx.compose.material.icons.outlined.RestorePage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TableView
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,6 +90,9 @@ fun SettingsScreen(
     uiState: DirectoryUiState,
     onTitleTap: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onAutoSyncChange: (Boolean) -> Unit,
+    onClearImageCache: () -> Unit,
+    onCleanOrphanPhotos: () -> Unit,
     onOpenOwnerSignInClick: () -> Unit,
     onOwnerSignOutClick: () -> Unit,
     onUnlockManagementMode: () -> Unit,
@@ -202,10 +212,32 @@ fun SettingsScreen(
                     }
                 }
 
-                // Cloud Directory Sync (Available for all users; uploads require verified Owner session)
+                // Cloud Directory Sync & Status
                 item(key = "cloud_directory_sync") {
                     val hasPendingCloud = uiState.pendingEmployeeSyncCount > 0 || uiState.pendingPhotoSyncCount > 0
-                    val anyCloudRunning = uiState.isDirectoryCloudSyncing || uiState.isPhotoSyncRunning
+                    val anyCloudRunning = uiState.isDirectoryCloudSyncing || uiState.isPhotoSyncRunning || uiState.backgroundSyncProgress != null
+                    val lastSyncLabel = remember(uiState.lastCloudSyncTimestamp) {
+                        if (uiState.lastCloudSyncTimestamp <= 0L) {
+                            "NEVER"
+                        } else {
+                            SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+                                .format(Date(uiState.lastCloudSyncTimestamp))
+                                .uppercase(Locale.ROOT)
+                        }
+                    }
+                    val statusBadgeText = when {
+                        anyCloudRunning -> "SYNCING"
+                        !uiState.isSupabaseConfigured -> "SETUP NEEDED"
+                        hasPendingCloud -> "${uiState.pendingEmployeeSyncCount + uiState.pendingPhotoSyncCount} QUEUED"
+                        uiState.isOwnerSignedIn -> "OWNER LIVE"
+                        else -> "CONNECTED"
+                    }
+                    val statusBadgeColor = when {
+                        anyCloudRunning -> sabColors.accent
+                        !uiState.isSupabaseConfigured || hasPendingCloud -> sabColors.verificationAmber
+                        else -> sabColors.statusActive
+                    }
+
                     LiquidGlassCard(
                         shape = MaterialTheme.shapes.large,
                         modifier = Modifier.fillMaxWidth()
@@ -234,22 +266,24 @@ fun SettingsScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Cloud Directory Sync",
+                                        text = "Cloud Sync & Status",
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     val syncSubtitle = when {
+                                        uiState.backgroundSyncProgress != null ->
+                                            uiState.backgroundSyncProgress.detail.ifBlank { uiState.backgroundSyncProgress.stage }
                                         anyCloudRunning -> "Synchronizing directory & photos with Supabase..."
                                         !uiState.isSupabaseConfigured -> "Supabase secrets not configured in this build"
                                         !uiState.isOwnerSignedIn && hasPendingCloud ->
-                                            "Read-only cloud sync active • ${uiState.pendingEmployeeSyncCount} record(s), ${uiState.pendingPhotoSyncCount} photo(s) awaiting Owner sign-in"
+                                            "Read-only mode • ${uiState.pendingEmployeeSyncCount} record(s), ${uiState.pendingPhotoSyncCount} photo(s) awaiting Owner sign-in"
                                         !uiState.isOwnerSignedIn ->
-                                            "Read-only sync active — receives live updates from Supabase"
+                                            "Read-only cloud mirror active — live directory updates enabled"
                                         hasPendingCloud ->
                                             "${uiState.pendingEmployeeSyncCount} record(s), ${uiState.pendingPhotoSyncCount} photo(s) queued" +
                                                 if (uiState.failedPhotoSyncCount > 0) {
                                                     " (${uiState.failedPhotoSyncCount} awaiting retry)"
                                                 } else ""
-                                        else -> "Supabase source-of-truth connected for reinstall recovery"
+                                        else -> "Cloud and offline Room cache are synchronized"
                                     }
                                     Text(
                                         text = syncSubtitle,
@@ -257,6 +291,93 @@ fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(0.75.dp, statusBadgeColor.copy(alpha = 0.55f))
+                                ) {
+                                    Text(
+                                        text = statusBadgeText,
+                                        style = SabNumericBadgeStyle,
+                                        color = statusBadgeColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            uiState.backgroundSyncProgress?.let { progress ->
+                                val fraction = progress.fraction
+                                if (fraction != null) {
+                                    LinearProgressIndicator(
+                                        progress = { fraction },
+                                        color = sabColors.accent,
+                                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(3.dp)
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        color = sabColors.accent,
+                                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(3.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "LAST SYNCED: $lastSyncLabel",
+                                        style = SabNumericBadgeStyle,
+                                        color = sabColors.silver
+                                    )
+                                    Text(
+                                        text = "PHOTOS: ${uiState.syncedPhotoCount}/${uiState.totalCount}",
+                                        style = SabNumericBadgeStyle,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Auto-Sync in Background",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = "Keep directory & photos synced on app launch and network reconnect",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Switch(
+                                    checked = uiState.autoCloudSyncEnabled,
+                                    onCheckedChange = onAutoSyncChange,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = sabColors.accent
+                                    ),
+                                    modifier = Modifier.testTag("settings_auto_sync_switch")
+                                )
                             }
 
                             if (!uiState.isSupabaseConfigured) {
@@ -298,16 +419,16 @@ fun SettingsScreen(
                                     when {
                                         uiState.isDirectoryCloudSyncing -> "Syncing Cloud Directory..."
                                         uiState.isOwnerSignedIn -> "One-Click Full Cloud Sync"
-                                        else -> "Check & Pull Cloud Updates"
+                                        else -> "Sync & Refresh Cloud Directory"
                                     }
                                 )
                             }
 
-                            if (uiState.isManagementMode) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (uiState.isManagementMode) {
                                     OutlinedButton(
                                         onClick = onSyncPhotosClick,
                                         enabled = !anyCloudRunning && uiState.pendingPhotoSyncCount > 0,
@@ -332,24 +453,147 @@ fun SettingsScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("Sync Queue")
                                     }
+                                }
 
-                                    OutlinedButton(
-                                        onClick = onRecoverPhotosClick,
-                                        enabled = !anyCloudRunning,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("settings_recover_photos_button")
+                                OutlinedButton(
+                                    onClick = onRecoverPhotosClick,
+                                    enabled = !anyCloudRunning && uiState.isSupabaseConfigured,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_recover_photos_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CloudDownload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (uiState.isManagementMode) "Recover Photos" else "Cache Cloud Photos Offline")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Cache & Photo Storage Management
+                item(key = "storage_cache") {
+                    val stats = uiState.storageStats
+                    val coilSizeLabel = remember(stats.coilCacheBytes) { formatStorageBytes(stats.coilCacheBytes) }
+                    val photoSizeLabel = remember(stats.offlinePhotoBytes) { formatStorageBytes(stats.offlinePhotoBytes) }
+
+                    LiquidGlassCard(
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Storage,
+                                    contentDescription = "Cache & Photo Storage",
+                                    tint = sabColors.accentSoft,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Cache & Image Storage",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = "Manage temporary image cache without removing saved employee records",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.CloudDownload,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
+                                        Text(
+                                            text = "IMAGE THUMBNAIL CACHE",
+                                            style = SabNumericBadgeStyle,
+                                            color = sabColors.silver
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Recover Photos")
+                                        Text(
+                                            text = coilSizeLabel,
+                                            style = SabNumericBadgeStyle,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                     }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "OFFLINE PHOTO LIBRARY (${stats.offlinePhotoCount} FILES)",
+                                            style = SabNumericBadgeStyle,
+                                            color = sabColors.silver
+                                        )
+                                        Text(
+                                            text = photoSizeLabel,
+                                            style = SabNumericBadgeStyle,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onClearImageCache,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_clear_image_cache_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteSweep,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Clear Cache")
+                                }
+
+                                OutlinedButton(
+                                    onClick = onCleanOrphanPhotos,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_prune_orphans_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CleaningServices,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Clean Unused")
                                 }
                             }
                         }
@@ -770,7 +1014,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // About App Section
+                // About App & Diagnostics Section
                 item(key = "about") {
                     LiquidGlassCard(
                         shape = MaterialTheme.shapes.large,
@@ -789,7 +1033,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "About Electroplating SAB",
+                                    text = "App Info & Diagnostics",
                                     style = MaterialTheme.typography.titleMedium
                                 )
                             }
@@ -808,12 +1052,23 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Text(
-                                    text = "STORED RECORDS: ${uiState.totalCount} (${uiState.activeCount} ACTIVE • ${uiState.resignedCount} RESIGNED • ${uiState.terminatedCount} TERMINATED)",
-                                    style = SabNumericBadgeStyle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(10.dp)
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "STORED RECORDS: ${uiState.totalCount} (${uiState.activeCount} ACTIVE • ${uiState.resignedCount} RESIGNED • ${uiState.terminatedCount} TERMINATED)",
+                                        style = SabNumericBadgeStyle,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "BUCKET: employee-photos • AUTO-SYNC: ${if (uiState.autoCloudSyncEnabled) "ON" else "PAUSED"}",
+                                        style = SabNumericBadgeStyle,
+                                        color = sabColors.silver
+                                    )
+                                }
                             }
                         }
                     }
@@ -885,4 +1140,12 @@ fun SettingsScreen(
             onDismiss = { showClearDatabaseConfirm = false }
         )
     }
+}
+
+private fun formatStorageBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 KB"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
+    val mb = kb / 1024.0
+    return String.format(Locale.US, "%.1f MB", mb)
 }

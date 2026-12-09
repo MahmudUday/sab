@@ -70,7 +70,8 @@ data class CloudDirectorySyncReport(
     val verificationMessage: String = "",
     val errorMessage: String? = null,
     val summaryMessage: String = "",
-    val sqlSchemaScript: String = SupabaseSchemaSql.SCRIPT
+    val sqlSchemaScript: String = SupabaseSchemaSql.SCRIPT,
+    val syncedRemotePhotos: List<RemotePhotoRecord> = emptyList()
 ) {
     val isFullySynced: Boolean
         get() = isConfigured &&
@@ -96,6 +97,139 @@ class EmployeeCloudSyncEngine(
 
     suspend fun inspectHealthOnly(): Result<SupabaseDatabaseHealth> =
         transport.inspectDatabaseHealth()
+
+    data class EssentialPullSummary(
+        val remoteEmployeesCount: Int,
+        val pulledToDeviceCount: Int,
+        val linkedRemotePhotosCount: Int,
+        val sectionProfilesSyncedCount: Int
+    )
+
+    /**
+     * Ultra-fast first-install sync stage: fetches only essential employee profiles, remote photo URLs,
+     * and section leadership slots in 2 parallel HTTP requests and commits immediately to Room so
+     * the UI & Coil render live cloud data right away without waiting for Storage tree crawls or bulk JPEG downloads.
+     */
+    suspend fun pullEssentialCloudRosterFirst(
+        onProgress: (CloudSyncProgress) -> Unit = {}
+    ): Result<EssentialPullSummary> = syncMutex.withLock {
+        runCatching {
+            check(transport.isConfigured()) { "Supabase is not configured." }
+            check(isOnline()) { "Offline" }
+
+            onProgress(CloudSyncProgress("Fast Cloud Sync", "Loading employee directory from Supabase...", 1, 3))
+            val (remoteEmployeesRes, remoteSectionsRes, remoteHistoryRes) = coroutineScope {
+                val empDef = async { transport.fetchAllEmployees() }
+                val secDef = async { transport.fetchSectionProfiles() }
+                val histDef = async { transport.fetchAllStatusHistory() }
+                Triple(empDef.await(), secDef.await(), histDef.await())
+            }
+
+            val remoteEmployees = remoteEmployeesRes.getOrThrow()
+            val pendingQueue = employeeDao.getPendingEmployeeSyncsOnce()
+            val pendingKeys = pendingQueue.map { normKey(it.employeeId) }.toSet()
+
+            val localEmployees = employeeDao.getAllEmployeesOnce()
+            val localByKey = localEmployees.associateBy { normKey(it.employeeId) }
+            val remoteByKey = remoteEmployees.associateBy { normKey(it.employeeId) }
+
+            val toUpsertLocal = mutableListOf<EmployeeEntity>()
+            val staleSeedIdsToRemove = mutableListOf<String>()
+            var pulledCount = 0
+            var linkedPhotos = 0
+
+            for (remote in remoteEmployees) {
+                val key = normKey(remote.employeeId)
+                if (key in pendingKeys) continue
+                val local = localByKey[key]
+                val localPhotoPath = local?.photoPath
+                val localPhotoExists = !localPhotoPath.isNullOrBlank() && localFileExists(localPhotoPath)
+                if (local == null ||
+                    remote.updatedAt >= local.updatedAt ||
+                    local.remotePhotoUrl != remote.photoUrl ||
+                    local.fullName != remote.fullName ||
+                    local.status != remote.status ||
+                    local.contactNumber != remote.contactNumber
+                ) {
+                    toUpsertLocal.add(
+                        remote.toEntity(
+                            existingLocal = local,
+                            localPhotoPathToKeep = if (localPhotoExists) localPhotoPath else null
+                        )
+                    )
+                    pulledCount++
+                }
+                if (!remote.photoUrl.isNullOrBlank()) {
+                    linkedPhotos++
+                }
+            }
+
+            if (remoteEmployees.isNotEmpty() && pendingQueue.isEmpty() && !canWriteToCloud()) {
+                localEmployees.forEach { local ->
+                    if (normKey(local.employeeId) !in remoteByKey) {
+                        staleSeedIdsToRemove.add(local.employeeId)
+                    }
+                }
+            }
+
+            val remoteHistory = remoteHistoryRes.getOrDefault(emptyList())
+            val localHistoryKeys = employeeDao.getAllStatusHistoryOnce()
+                .map { historyKey(it.employeeId, it.changedAt, it.newStatus.name) }
+                .toSet()
+            val historyToPull = remoteHistory
+                .filter { historyKey(it.employeeId, it.changedAt, it.newStatus.name) !in localHistoryKeys }
+                .map { it.toEntity() }
+
+            if (toUpsertLocal.isNotEmpty() || historyToPull.isNotEmpty()) {
+                employeeDao.applyRemoteCloudPullAtomic(toUpsertLocal, historyToPull)
+            }
+            if (staleSeedIdsToRemove.isNotEmpty()) {
+                employeeDao.deleteEmployeesLocalCacheOnly(staleSeedIdsToRemove)
+            }
+
+            var sectionsSynced = 0
+            if (remoteSectionsRes.isSuccess) {
+                val remoteSections = remoteSectionsRes.getOrDefault(emptyList())
+                    .associateBy { it.slotKey.lowercase(Locale.ROOT) }
+                val localSections = employeeDao.getSectionProfilesOnce()
+                    .associateBy { it.slotKey.lowercase(Locale.ROOT) }
+                val sectionUpserts = mutableListOf<SectionProfileEntity>()
+                for (slot in SectionSlot.entries) {
+                    val k = slot.slotKey.lowercase(Locale.ROOT)
+                    val remoteSlot = remoteSections[k] ?: continue
+                    val localSlot = localSections[k]
+                    if (localSlot == null || (!localSlot.pendingSync && remoteSlot.updatedAt >= localSlot.updatedAt)) {
+                        val keepPhoto = localSlot?.photoPath?.takeIf { localFileExists(it) }
+                        sectionUpserts.add(
+                            remoteSlot.toEntity(
+                                existingLocal = localSlot,
+                                localPhotoPathToKeep = keepPhoto
+                            )
+                        )
+                        sectionsSynced++
+                    }
+                }
+                if (sectionUpserts.isNotEmpty()) {
+                    employeeDao.upsertSectionProfilesBatch(sectionUpserts)
+                }
+            }
+
+            onProgress(
+                CloudSyncProgress(
+                    stage = "Essential Data Ready",
+                    detail = "Loaded ${remoteEmployees.size} records (${linkedPhotos} photo links)",
+                    processed = 3,
+                    total = 3
+                )
+            )
+            EssentialPullSummary(
+                remoteEmployeesCount = remoteEmployees.size,
+                pulledToDeviceCount = pulledCount,
+                linkedRemotePhotosCount = linkedPhotos,
+                sectionProfilesSyncedCount = sectionsSynced
+            )
+        }
+    }
 
     suspend fun syncWithSupabase(
         isInitialInstallPull: Boolean = false,
@@ -887,7 +1021,8 @@ class EmployeeCloudSyncEngine(
                 verificationPassed = verificationPassed,
                 verificationMessage = verificationMessage,
                 errorMessage = topErrorMessage,
-                summaryMessage = headline
+                summaryMessage = headline,
+                syncedRemotePhotos = mergedPhotoByKey.values.toList()
             )
         }
 

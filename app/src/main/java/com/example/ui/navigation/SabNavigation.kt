@@ -5,23 +5,39 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.History
@@ -35,9 +51,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -45,6 +58,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,12 +66,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -82,6 +100,7 @@ import com.example.ui.components.ImportPreviewDialog
 import com.example.ui.components.OwnerSignInDialog
 import com.example.ui.components.PasteRosterDialog
 import com.example.ui.components.VerifiedRosterSyncDialog
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DirectoryScreen
 import com.example.ui.screens.EmployeeProfileScreen
@@ -121,6 +140,11 @@ private val topLevelDestinations = listOf(
     TopLevelDestination(ROUTE_FORMER, "Former", Icons.Filled.History, Icons.Outlined.History),
     TopLevelDestination(ROUTE_SETTINGS, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
 )
+
+private fun tabIndexOf(route: String?): Int =
+    topLevelDestinations.indexOfFirst { it.route == route }
+
+private val SabPremiumEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
 fun SabAppRoot(
@@ -299,63 +323,27 @@ fun SabAppRoot(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (isTopLevelRoute && !useNavRail) {
-                    val dockBrush = remember(sabColors.glassElevatedTop, sabColors.glassElevatedBottom) {
+                    val dockFadeBackdrop = remember(MaterialTheme.colorScheme.background) {
                         Brush.verticalGradient(
-                            colors = listOf(sabColors.glassElevatedTop, sabColors.glassElevatedBottom)
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.08f)
+                            )
                         )
                     }
-                    val hairlineBrush = remember(sabColors.glassSheen) {
-                        Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, sabColors.glassSheen, Color.Transparent)
-                        )
-                    }
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(dockBrush)
+                            .background(dockFadeBackdrop)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(0.75.dp)
-                                .background(hairlineBrush)
+                        SabLiquidGlassBottomDock(
+                            destinations = topLevelDestinations,
+                            currentDestination = currentDestination,
+                            onNavigate = ::navigateTopLevel
                         )
-                        NavigationBar(
-                            containerColor = Color.Transparent,
-                            tonalElevation = 0.dp,
-                            windowInsets = WindowInsets.navigationBars
-                        ) {
-                            topLevelDestinations.forEach { dest ->
-                                val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateTopLevel(dest.route) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = dest.label
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = dest.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = sabColors.accent,
-                                        selectedTextColor = sabColors.accent,
-                                        indicatorColor = sabColors.accentContainer,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.testTag("nav_tab_${dest.route}")
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -422,10 +410,50 @@ fun SabAppRoot(
                     NavHost(
                         navController = navController,
                         startDestination = ROUTE_DIRECTORY,
-                        enterTransition = { fadeIn(animationSpec = tween(140)) },
-                        exitTransition = { fadeOut(animationSpec = tween(110)) },
-                        popEnterTransition = { fadeIn(animationSpec = tween(140)) },
-                        popExitTransition = { fadeOut(animationSpec = tween(110)) }
+                        enterTransition = {
+                            val fromIdx = tabIndexOf(initialState.destination.route)
+                            val toIdx = tabIndexOf(targetState.destination.route)
+                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                val dir = if (toIdx > fromIdx) 1 else -1
+                                slideInHorizontally(
+                                    animationSpec = tween(220, easing = SabPremiumEasing),
+                                    initialOffsetX = { fullWidth -> dir * (fullWidth / 10) }
+                                ) + fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                            } else {
+                                fadeIn(animationSpec = tween(190, easing = FastOutSlowInEasing))
+                            }
+                        },
+                        exitTransition = {
+                            val fromIdx = tabIndexOf(initialState.destination.route)
+                            val toIdx = tabIndexOf(targetState.destination.route)
+                            if (targetState.destination.route == ROUTE_PROFILE) {
+                                slideOutHorizontally(
+                                    animationSpec = tween(240, easing = SabPremiumEasing),
+                                    targetOffsetX = { fullWidth -> -fullWidth / 6 }
+                                ) + fadeOut(animationSpec = tween(190))
+                            } else if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                val dir = if (toIdx > fromIdx) -1 else 1
+                                slideOutHorizontally(
+                                    animationSpec = tween(200, easing = SabPremiumEasing),
+                                    targetOffsetX = { fullWidth -> dir * (fullWidth / 12) }
+                                ) + fadeOut(animationSpec = tween(170))
+                            } else {
+                                fadeOut(animationSpec = tween(160))
+                            }
+                        },
+                        popEnterTransition = {
+                            if (initialState.destination.route == ROUTE_PROFILE) {
+                                slideInHorizontally(
+                                    animationSpec = tween(230, easing = SabPremiumEasing),
+                                    initialOffsetX = { fullWidth -> -fullWidth / 6 }
+                                ) + fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing))
+                            } else {
+                                fadeIn(animationSpec = tween(180))
+                            }
+                        },
+                        popExitTransition = {
+                            fadeOut(animationSpec = tween(170))
+                        }
                     ) {
                         composable(ROUTE_DIRECTORY) {
                             DirectoryScreen(
@@ -509,6 +537,9 @@ fun SabAppRoot(
                                 uiState = uiState,
                                 onTitleTap = viewModel::onAppTitleTapped,
                                 onThemeModeChange = viewModel::setThemeMode,
+                                onAutoSyncChange = viewModel::setAutoCloudSyncEnabled,
+                                onClearImageCache = viewModel::clearImageCache,
+                                onCleanOrphanPhotos = viewModel::cleanOrphanPhotosNow,
                                 onOpenOwnerSignInClick = { viewModel.requestOwnerSignIn() },
                                 onOwnerSignOutClick = viewModel::signOutOwner,
                                 onUnlockManagementMode = { viewModel.setManagementMode(true) },
@@ -560,14 +591,14 @@ fun SabAppRoot(
                             enterTransition = {
                                 slideIntoContainer(
                                     towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                                    animationSpec = tween(180)
-                                ) + fadeIn(animationSpec = tween(140))
+                                    animationSpec = tween(250, easing = SabPremiumEasing)
+                                ) + fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing))
                             },
                             popExitTransition = {
                                 slideOutOfContainer(
                                     towards = AnimatedContentTransitionScope.SlideDirection.End,
-                                    animationSpec = tween(160)
-                                ) + fadeOut(animationSpec = tween(130))
+                                    animationSpec = tween(230, easing = SabPremiumEasing)
+                                ) + fadeOut(animationSpec = tween(180))
                             }
                         ) { backStackEntry ->
                             val rawId = backStackEntry.arguments?.getString("employeeId").orEmpty()
@@ -739,5 +770,106 @@ fun SabAppRoot(
                 viewModel.clearOwnerAuthError()
             }
         )
+    }
+}
+
+@Composable
+private fun SabLiquidGlassBottomDock(
+    destinations: List<TopLevelDestination>,
+    currentDestination: androidx.navigation.NavDestination?,
+    onNavigate: (String) -> Unit
+) {
+    val sabColors = SabTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 560.dp)
+            .liquidGlassSurface(
+                cornerRadius = 26.dp,
+                elevated = true
+            )
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        destinations.forEach { dest ->
+            val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
+            val pillColor by animateColorAsState(
+                targetValue = if (selected) sabColors.accentContainer else Color.Transparent,
+                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+                label = "nav_pill_color_${dest.route}"
+            )
+            val pillBorderAlpha by animateFloatAsState(
+                targetValue = if (selected) 0.55f else 0f,
+                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+                label = "nav_pill_border_${dest.route}"
+            )
+            val contentTint by animateColorAsState(
+                targetValue = if (selected) sabColors.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                label = "nav_content_tint_${dest.route}"
+            )
+            val iconScale by animateFloatAsState(
+                targetValue = if (selected) 1.08f else 0.98f,
+                animationSpec = tween(durationMillis = 220, easing = SabPremiumEasing),
+                label = "nav_icon_scale_${dest.route}"
+            )
+            val interactionSource = remember { MutableInteractionSource() }
+            val itemShape = remember { RoundedCornerShape(20.dp) }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clip(itemShape)
+                    .background(pillColor)
+                    .then(
+                        if (pillBorderAlpha > 0.01f) {
+                            Modifier.border(
+                                width = 0.75.dp,
+                                color = sabColors.silver.copy(alpha = pillBorderAlpha * 0.65f),
+                                shape = itemShape
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(bounded = true, color = sabColors.accent),
+                        onClick = { onNavigate(dest.route) }
+                    )
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                    .testTag("nav_tab_${dest.route}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                        contentDescription = dest.label,
+                        tint = contentTint,
+                        modifier = Modifier
+                            .size(21.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = dest.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = contentTint,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }

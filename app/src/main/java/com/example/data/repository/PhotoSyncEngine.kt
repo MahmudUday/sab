@@ -306,6 +306,40 @@ class PhotoSyncEngine(
         )
     }
 
+    suspend fun recoverMissingLocalPhotosFast(
+        onProgress: (processed: Int, total: Int, detail: String) -> Unit = { _, _, _ -> }
+    ): CloudRecoverySummary {
+        val employees = employeeDao.getAllEmployeesOnce()
+        val pendingIds = employeeDao.getPendingPhotoSyncsOnce()
+            .map { it.employeeId.trim().lowercase(Locale.ROOT) }
+            .toSet()
+
+        val candidates = employees.mapNotNull { emp ->
+            val key = emp.employeeId.trim().lowercase(Locale.ROOT)
+            if (key in pendingIds) return@mapNotNull null
+            val remoteUrl = emp.remotePhotoUrl?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val localFileExists = !emp.photoPath.isNullOrBlank() && File(emp.photoPath).exists()
+            if (localFileExists) return@mapNotNull null
+            RemotePhotoRecord(
+                employeeId = emp.employeeId,
+                photoUrl = remoteUrl,
+                storagePath = emp.photoHash?.takeIf { it.isNotBlank() }
+                    ?.let { SupabaseConfig.buildObjectPath(emp.employeeId, it) }
+                    .orEmpty(),
+                photoHash = emp.photoHash.orEmpty(),
+                updatedAt = emp.photoUpdatedAt
+            )
+        }
+
+        if (candidates.isEmpty()) {
+            return CloudRecoverySummary(message = "All linked employee photos are cached locally.")
+        }
+        return recoverPhotosFromSupabase(
+            preloadedRemoteRecords = candidates,
+            onProgress = onProgress
+        )
+    }
+
     suspend fun recoverPhotosFromSupabase(
         preloadedRemoteRecords: List<RemotePhotoRecord>? = null,
         onProgress: (processed: Int, total: Int, detail: String) -> Unit = { _, _, _ -> }

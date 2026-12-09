@@ -24,6 +24,7 @@ data class AppPreferences(
     val hasSeededInitialRoster: Boolean = false,
     val hasVerifiedExcelSyncV2: Boolean = false,
     val hasCompletedInitialCloudPull: Boolean = false,
+    val autoCloudSyncEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val ownerSession: OwnerSession? = null
 )
@@ -37,6 +38,7 @@ class SettingsDataStore(private val context: Context) {
         val INITIAL_ROSTER_SEEDED = booleanPreferencesKey("initial_roster_seeded_v1")
         val VERIFIED_EXCEL_ROSTER_SYNC_V2_DONE = booleanPreferencesKey("verified_excel_roster_sync_v2_done")
         val INITIAL_CLOUD_PULL_DONE = booleanPreferencesKey("initial_cloud_pull_done_v1")
+        val AUTO_CLOUD_SYNC_ENABLED = booleanPreferencesKey("auto_cloud_sync_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val OWNER_ACCESS_TOKEN = stringPreferencesKey("owner_access_token")
         val OWNER_REFRESH_TOKEN = stringPreferencesKey("owner_refresh_token")
@@ -67,6 +69,7 @@ class SettingsDataStore(private val context: Context) {
             hasSeededInitialRoster = prefs[Keys.INITIAL_ROSTER_SEEDED] ?: false,
             hasVerifiedExcelSyncV2 = prefs[Keys.VERIFIED_EXCEL_ROSTER_SYNC_V2_DONE] ?: false,
             hasCompletedInitialCloudPull = prefs[Keys.INITIAL_CLOUD_PULL_DONE] ?: false,
+            autoCloudSyncEnabled = prefs[Keys.AUTO_CLOUD_SYNC_ENABLED] ?: true,
             themeMode = ThemeMode.fromString(prefs[Keys.THEME_MODE]),
             ownerSession = session
         )
@@ -136,6 +139,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setInitialCloudPullDone(done: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.INITIAL_CLOUD_PULL_DONE] = done
+        }
+    }
+
+    suspend fun setAutoCloudSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AUTO_CLOUD_SYNC_ENABLED] = enabled
         }
     }
 

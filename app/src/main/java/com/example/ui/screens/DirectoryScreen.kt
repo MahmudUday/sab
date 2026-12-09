@@ -358,6 +358,63 @@ fun DirectoryScreen(
                 )
             }
 
+            AnimatedVisibility(visible = uiState.backgroundSyncProgress != null) {
+                uiState.backgroundSyncProgress?.let { progress ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .liquidGlassSurface(
+                                cornerRadius = 12.dp,
+                                elevated = false
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = progress.detail.ifBlank { progress.stage },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sabColors.silver,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (progress.total > 0) {
+                                    Text(
+                                        text = "${progress.processed}/${progress.total}",
+                                        style = SabNumericBadgeStyle,
+                                        color = sabColors.accent
+                                    )
+                                }
+                            }
+                            val fraction = progress.fraction
+                            if (fraction != null) {
+                                LinearProgressIndicator(
+                                    progress = { fraction },
+                                    color = sabColors.accent,
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.5.dp)
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    color = sabColors.accent,
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
