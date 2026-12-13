@@ -45,6 +45,7 @@ object BackupSerializer {
             obj.put("department", emp.department)
             obj.put("teamName", emp.teamName)
             obj.put("reportingPersonName", emp.reportingPersonName)
+            obj.put("customFieldsJson", emp.customFieldsJson)
             val portableName = emp.photoPath?.let { path ->
                 val file = File(path)
                 if (file.exists()) "photos/${file.name}" else null
@@ -147,6 +148,7 @@ object BackupSerializer {
                     department = obj.optString("department", "").trim(),
                     teamName = obj.optString("teamName", "").trim(),
                     reportingPersonName = obj.optString("reportingPersonName", "").trim(),
+                    customFieldsJson = obj.optString("customFieldsJson", "{}").ifBlank { "{}" },
                     photoPath = photoRaw,
                     joiningDate = obj.optString("joiningDate", "").trim(),
                     contactNumber = obj.optString("contactNumber", "").trim(),
