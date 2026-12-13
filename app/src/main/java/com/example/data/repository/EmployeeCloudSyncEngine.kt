@@ -106,9 +106,24 @@ class EmployeeCloudSyncEngine(
     private val localFileExists: (String) -> Boolean = { path -> File(path).exists() }
 ) {
     private val syncMutex = Mutex()
+    @Volatile private var cachedHealth: SupabaseDatabaseHealth? = null
+    @Volatile private var cachedHealthAt: Long = 0L
 
-    suspend fun inspectHealthOnly(): Result<SupabaseDatabaseHealth> =
-        transport.inspectDatabaseHealth()
+    suspend fun inspectHealthOnly(forceRefresh: Boolean = false): Result<SupabaseDatabaseHealth> {
+        val now = System.currentTimeMillis()
+        val cached = cachedHealth
+        if (!forceRefresh && cached != null && now - cachedHealthAt < HEALTH_CACHE_TTL_MS) {
+            return Result.success(cached)
+        }
+        return transport.inspectDatabaseHealth().onSuccess {
+            cachedHealth = it
+            cachedHealthAt = System.currentTimeMillis()
+        }
+    }
+
+    private companion object {
+        const val HEALTH_CACHE_TTL_MS = 120_000L
+    }
 
     data class EssentialPullSummary(
         val remoteEmployeesCount: Int,
@@ -483,7 +498,10 @@ class EmployeeCloudSyncEngine(
             val (remoteEmployeesRes, remoteHistoryRes, bucketPhotosRes, tablePhotoRefsRes, remoteSectionsRes) = coroutineScope {
                 val empDef = async { transport.fetchAllEmployees() }
                 val histDef = async { transport.fetchAllStatusHistory() }
-                val bucketDef = async { transport.listBucketPhotos() }
+                val bucketDef = async {
+                    if (ownerWriteAllowed) transport.listBucketPhotos()
+                    else Result.success(emptyList())
+                }
                 val photoRefDef = async {
                     runCatching { photoTransport.fetchRemotePhotoReferences() }
                         .getOrElse { Result.failure(it) }
