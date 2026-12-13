@@ -66,11 +66,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.data.model.PhotoSyncStatus
+import com.example.data.model.StatusHistoryEntity
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.DepartureStatusDialog
 import com.example.ui.components.EmployeeAvatar
