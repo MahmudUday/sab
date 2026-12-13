@@ -417,6 +417,15 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             repository.ensureDefaultSectionSlots()
             val prefs = settingsStore.preferencesFlow.first()
             repository.updateOwnerSession(prefs.ownerSession)
+
+            // Pull the cloud roster before the optional local seed reconciliation so
+            // a fresh install can display the remote directory as soon as it arrives.
+            val performedInitialCloudPull = repository.isSupabaseConfigured() &&
+                !prefs.hasCompletedInitialCloudPull
+            if (performedInitialCloudPull) {
+                runFastFirstInstallSyncPipeline()
+            }
+
             if (!prefs.hasSeededInitialRoster || !prefs.hasVerifiedExcelSyncV2) {
                 val report = repository.syncVerifiedExcelRoster(overwriteConflicts = false)
                 _verifiedSyncReport.value = report
@@ -442,9 +451,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             if (repository.isSupabaseConfigured()) {
-                if (!prefs.hasCompletedInitialCloudPull) {
-                    launch { runFastFirstInstallSyncPipeline() }
-                } else if (prefs.autoCloudSyncEnabled) {
+                if (!performedInitialCloudPull && prefs.autoCloudSyncEnabled) {
                     launch { syncDirectoryWithCloudInternal(showFeedback = false) }
                 }
             } else if (repository.pendingPhotoSyncs.first().isNotEmpty()) {
@@ -1828,25 +1835,28 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         if (outcome.usedFastEssentialPull) {
             lastCloudSyncFinishedAt = System.currentTimeMillis()
-            // Non-blocking background stage: cache missing offline photos progressively
-            try {
-                _backgroundSyncProgress.value = CloudSyncProgress(
-                    stage = "Caching Offline Photos",
-                    detail = "Downloading missing employee photos in background...",
-                    processed = 0,
-                    total = 0
-                )
-                repository.recoverMissingLocalPhotosFast { done, total, detail ->
+            // Do not hold up first-launch UI for photo downloads. Employee records are
+            // already in Room; cache photos independently while the user can browse.
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
                     _backgroundSyncProgress.value = CloudSyncProgress(
                         stage = "Caching Offline Photos",
-                        detail = detail,
-                        processed = done,
-                        total = total
+                        detail = "Downloading missing employee photos in background...",
+                        processed = 0,
+                        total = 0
                     )
+                    repository.recoverMissingLocalPhotosFast { done, total, detail ->
+                        _backgroundSyncProgress.value = CloudSyncProgress(
+                            stage = "Caching Offline Photos",
+                            detail = detail,
+                            processed = done,
+                            total = total
+                        )
+                    }
+                    _storageStats.value = repository.computeStorageStats()
+                } finally {
+                    _backgroundSyncProgress.value = null
                 }
-                _storageStats.value = repository.computeStorageStats()
-            } finally {
-                _backgroundSyncProgress.value = null
             }
         } else {
             _backgroundSyncProgress.value = null
