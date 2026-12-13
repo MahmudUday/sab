@@ -1,0 +1,119 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.example.data.model.Department
+import com.example.data.model.EmploymentStatus
+import com.example.ui.components.BrandHeader
+import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.LiquidGlassCard
+import com.example.ui.theme.SabTheme
+import com.example.ui.viewmodel.DirectoryUiState
+
+@Composable
+fun SectionBScreen(
+    uiState: DirectoryUiState,
+    onTitleTap: () -> Unit,
+    onSelectDepartment: (String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenLeadership: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val counts = remember(uiState.allEmployees) {
+        Department.entries.associateWith { department ->
+            uiState.allEmployees.filter {
+                Department.fromStorageOrAlias(it.department) == department
+            }
+        }
+    }
+    LiquidGlassBackdrop(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                BrandHeader(
+                    subtitle = "SECTION B • DEPARTMENT DIRECTORY",
+                    isManagementMode = uiState.isManagementMode,
+                    onTitleTap = onTitleTap
+                )
+            }
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("Choose a Department", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
+                    Text("Open a category to view its employees and complete staff profiles.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(Department.entries.size) { index ->
+                val department = Department.entries[index]
+                val employees = counts[department].orEmpty()
+                val active = employees.count { it.status == EmploymentStatus.ACTIVE }
+                LiquidGlassCard(
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable {
+                        onSelectDepartment(department.displayName)
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 17.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Icon(Icons.Outlined.Apartment, contentDescription = null, tint = SabTheme.colors.accent, modifier = Modifier.size(25.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(department.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("$active active • ${employees.size} total employees", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("View  ›", style = MaterialTheme.typography.labelLarge, color = SabTheme.colors.accent)
+                    }
+                }
+            }
+            item {
+                LiquidGlassCard(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable(onClick = onOpenSearch)
+                ) {
+                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = SabTheme.colors.accent)
+                        Column {
+                            Text("Search All Employees", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Find by ID, name, phone or role", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            item {
+                androidx.compose.material3.TextButton(
+                    onClick = onOpenLeadership,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                ) {
+                    Text("Section Leadership & Contacts")
+                }
+            }
+        }
+    }
+}
