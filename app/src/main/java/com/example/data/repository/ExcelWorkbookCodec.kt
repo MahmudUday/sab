@@ -208,10 +208,25 @@ object ExcelWorkbookCodec {
         }
     }
 
+    /**
+     * Detects the two supplied SAB roster formats by filename. Their source department
+     * labels are intentionally collapsed into the app's canonical department while the
+     * original Designation column remains untouched.
+     */
+    fun suggestedDepartmentForFileName(fileName: String): Department? {
+        val token = fileName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+        return when {
+            token.contains("qualitycontrol") || token.contains("qc") -> Department.QC
+            token.contains("receiver") || token.contains("delivery") -> Department.RECEIVER_DELIVERY
+            else -> null
+        }
+    }
+
     fun buildPreviewFromRaw(
         raw: ExcelRawParseResult,
         fileName: String,
-        existingEmployeeIds: Set<String>
+        existingEmployeeIds: Set<String>,
+        forcedDepartment: Department? = suggestedDepartmentForFileName(fileName)
     ): ExcelImportPreviewData {
         val columnMap = mapHeaderColumns(raw.headers)
         val missing = buildList {
@@ -237,7 +252,8 @@ object ExcelWorkbookCodec {
             val rawPhone = rowMap[phoneCol].orEmpty().trim()
             val rawDesig = rowMap[desigCol].orEmpty().trim()
             val rawJoin = rowMap[joinCol].orEmpty().trim()
-            val rawDept = rowMap[deptCol].orEmpty().trim()
+            val sourceDept = rowMap[deptCol].orEmpty().trim()
+            val rawDept = forcedDepartment?.displayName ?: sourceDept
             val rawTeam = teamCol?.let { rowMap[it].orEmpty().trim() }.orEmpty()
             val rawReporting = reportingCol?.let { rowMap[it].orEmpty().trim() }.orEmpty()
 
