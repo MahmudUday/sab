@@ -47,6 +47,8 @@ object SearchMatcher {
         val deptRawNorm = normalizeForSearch(employee.department)
         val deptCanonicalNorm = normalizeForSearch(Department.normalizeForDisplay(employee.department))
         val phoneNorm = normalizeForSearch(employee.contactNumber)
+        val teamNorm = normalizeForSearch(employee.teamName)
+        val reportingNorm = normalizeForSearch(employee.reportingPersonName)
 
         return queryTokens.all { token ->
             val asciiToken = banglaDigitsToAscii(token)
@@ -56,6 +58,8 @@ object SearchMatcher {
                 desigNorm.contains(token) ||
                 deptRawNorm.contains(token) ||
                 deptCanonicalNorm.contains(token) ||
+                teamNorm.contains(token) ||
+                reportingNorm.contains(token) ||
                 (phoneNorm.isNotEmpty() && (phoneNorm.contains(token) ||
                     (asciiToken != token && phoneNorm.contains(asciiToken))))
         }
