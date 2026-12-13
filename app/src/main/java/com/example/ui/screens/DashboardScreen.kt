@@ -366,39 +366,6 @@ fun DashboardScreen(
                     }
                 }
             } else if (uiState.totalCount > 0) {
-                // Role Breakdown
-                item(key = "designation_header", contentType = "section_header") {
-                    SectionHeader(
-                        title = "Role Breakdown",
-                        trailing = "${uiState.designationStats.size} ROLES • TAP TO FILTER",
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-
-                item(key = "designation_card", contentType = "designation_stats") {
-                    LiquidGlassCard(
-                        shape = MaterialTheme.shapes.large,
-                        elevated = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(11.dp)
-                        ) {
-                            val maxCount = uiState.designationStats.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
-                            uiState.designationStats.forEach { stat ->
-                                DesignationStatRow(
-                                    stat = stat,
-                                    maxCount = maxCount,
-                                    onClick = { onNavigateToDirectoryWithDesignation(stat.designation) }
-                                )
-                            }
-                        }
-                    }
-                }
-
                 // Department Breakdown
                 if (uiState.departmentStats.isNotEmpty()) {
                     item(key = "department_header", contentType = "section_header") {
