@@ -37,10 +37,13 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.SabTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -105,6 +108,8 @@ fun AppUpdateCard(modifier: Modifier = Modifier) {
                                     status = "Download complete. Tap Install Update to continue."
                                     launchSabInstaller(context, uri)
                                 }
+                            } catch (error: CancellationException) {
+                                throw error
                             } catch (error: Exception) {
                                 status = "Update check failed: ${error.message?.take(140) ?: "Please try again."}"
                             } finally {
@@ -168,7 +173,7 @@ private fun fetchLatestSabRelease(): SabRelease {
     }
 }
 
-private fun downloadSabApk(context: Context, release: SabRelease): Uri {
+private suspend fun downloadSabApk(context: Context, release: SabRelease): Uri {
     val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     val request = DownloadManager.Request(Uri.parse(release.apkUrl))
         .setTitle("Electroplating SAB ${release.tag}")
@@ -180,6 +185,7 @@ private fun downloadSabApk(context: Context, release: SabRelease): Uri {
         .setDestinationInExternalFilesDir(context, android.os.Environment.DIRECTORY_DOWNLOADS, "sab-${release.tag}.apk")
     val id = manager.enqueue(request)
     repeat(600) {
+        currentCoroutineContext().ensureActive()
         val query = DownloadManager.Query().setFilterById(id)
         manager.query(query)?.use { cursor ->
             if (cursor.moveToFirst()) {
@@ -193,7 +199,7 @@ private fun downloadSabApk(context: Context, release: SabRelease): Uri {
                 }
             }
         }
-        Thread.sleep(1000)
+        delay(1000)
     }
     manager.remove(id)
     throw IllegalStateException("Download timed out. Please retry.")
