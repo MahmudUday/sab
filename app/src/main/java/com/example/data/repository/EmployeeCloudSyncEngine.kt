@@ -498,8 +498,10 @@ class EmployeeCloudSyncEngine(
             val (remoteEmployeesRes, remoteHistoryRes, bucketPhotosRes, tablePhotoRefsRes, remoteSectionsRes) = coroutineScope {
                 val empDef = async { transport.fetchAllEmployees() }
                 val histDef = async { transport.fetchAllStatusHistory() }
+                // Routine sync uses employee_photos references and avoids a full Storage
+                // tree crawl. Keep the expensive legacy bucket scan for initial recovery only.
                 val bucketDef = async {
-                    if (ownerWriteAllowed) transport.listBucketPhotos()
+                    if (ownerWriteAllowed && isInitialInstallPull) transport.listBucketPhotos()
                     else Result.success(emptyList())
                 }
                 val photoRefDef = async {
