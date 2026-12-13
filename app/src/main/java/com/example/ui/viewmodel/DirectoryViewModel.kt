@@ -333,9 +333,10 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val sectionAndHistoryFlow = combine(
         repository.sectionProfiles,
-        repository.recentStatusChanges
-    ) { sections, recentHistory ->
-        sections to recentHistory
+        repository.recentStatusChanges,
+        _recentViewedIds
+    ) { sections, recentHistory, recentViewedIds ->
+        Triple(sections, recentHistory, recentViewedIds)
     }
 
     val uiState: StateFlow<DirectoryUiState> = combine(
@@ -343,9 +344,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         filterFlow,
         settingsStore.preferencesFlow,
         syncStatusFlow,
-        sectionAndHistoryFlow,
-        _recentViewedIds
-    ) { employees, filters, prefs, syncSnap, (sections, recentHistory), recentViewedIds ->
+        sectionAndHistoryFlow
+    ) { employees, filters, prefs, syncSnap, (sections, recentHistory, recentViewedIds) ->
         buildUiState(
             employees = employees,
             query = filters.query,
