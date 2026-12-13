@@ -562,6 +562,8 @@ private fun ExcelPreviewRowCard(
             val metaParts = listOfNotNull(
                 row.designation.ifBlank { "Missing Designation" },
                 deptLabel,
+                row.teamName.takeIf { it.isNotBlank() },
+                row.reportingPersonName.takeIf { it.isNotBlank() }?.let { "Reports to $it" },
                 row.phoneNumber.takeIf { it.isNotBlank() },
                 row.joiningDate.takeIf { it.isNotBlank() }
             )
@@ -599,6 +601,8 @@ private fun ExcelRowEditDialog(
     var phoneNumber by remember(row) { mutableStateOf(row.phoneNumber) }
     var designation by remember(row) { mutableStateOf(row.designation) }
     var joiningDate by remember(row) { mutableStateOf(row.joiningDate) }
+    var teamName by remember(row) { mutableStateOf(row.teamName) }
+    var reportingPersonName by remember(row) { mutableStateOf(row.reportingPersonName) }
     var selectedDepartment by remember(row) {
         mutableStateOf(
             row.resolvedDepartment ?: Department.parseStrictForExcel(row.departmentInput)
@@ -692,6 +696,25 @@ private fun ExcelRowEditDialog(
                         .testTag("excel_row_edit_joining_date")
                 )
 
+                OutlinedTextField(
+                    value = teamName,
+                    onValueChange = { teamName = it },
+                    label = { Text("Team / Line") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("excel_row_edit_team")
+                )
+                OutlinedTextField(
+                    value = reportingPersonName,
+                    onValueChange = { reportingPersonName = it },
+                    label = { Text("Reporting Person") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("excel_row_edit_reporting")
+                )
+
                 ExposedDropdownMenuBox(
                     expanded = departmentExpanded,
                     onExpandedChange = { departmentExpanded = !departmentExpanded }
@@ -745,6 +768,8 @@ private fun ExcelRowEditDialog(
                             designation = designation,
                             joiningDate = joiningDate,
                             departmentInput = selectedDepartment.displayName,
+                            teamName = teamName.trim(),
+                            reportingPersonName = reportingPersonName.trim(),
                             resolvedDepartment = selectedDepartment
                         )
                     )
