@@ -512,7 +512,7 @@ private fun EmployeeProfilePageContent(
         if (isManagementMode && employee.needsVerification) {
             item(key = "verification") {
                 LiquidGlassCard(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(20.dp),
                     accentBorderColor = sabColors.verificationAmber,
                     containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.8f),
                     modifier = Modifier.fillMaxWidth()
@@ -539,7 +539,7 @@ private fun EmployeeProfilePageContent(
 
         item(key = "details") {
             LiquidGlassCard(
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -628,7 +628,7 @@ private fun EmployeeProfilePageContent(
             }
             item(key = "departure") {
                 LiquidGlassCard(
-                    shape = MaterialTheme.shapes.large,
+                    shape = RoundedCornerShape(24.dp),
                     accentBorderColor = statusTint,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -660,7 +660,7 @@ private fun EmployeeProfilePageContent(
         if (isManagementMode) {
             item(key = "management") {
                 LiquidGlassCard(
-                    shape = MaterialTheme.shapes.large,
+                    shape = RoundedCornerShape(24.dp),
                     elevated = true,
                     accentBorderColor = sabColors.accent,
                     modifier = Modifier.fillMaxWidth()
