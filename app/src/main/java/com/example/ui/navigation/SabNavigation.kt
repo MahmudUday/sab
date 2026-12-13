@@ -506,6 +506,7 @@ fun SabAppRoot(
                                 onDepartmentFilterChange = viewModel::setDepartmentFilter,
                                 onClearFilters = viewModel::clearAllFilters,
                                 onEmployeeClick = { empId ->
+                                    viewModel.recordEmployeeViewed(empId)
                                     navController.navigate(buildProfileRoute(empId, "directory"))
                                 },
                                 onQuickEditEmployee = ::openEditDialog,
@@ -538,6 +539,7 @@ fun SabAppRoot(
                                     viewModel.syncDirectoryWithCloud(showFeedback = false)
                                 },
                                 onEmployeeClick = { empId ->
+                                    viewModel.recordEmployeeViewed(empId)
                                     navController.navigate(buildProfileRoute(empId, "all"))
                                 },
                                 onQuickEditEmployee = ::openEditDialog,
@@ -592,6 +594,7 @@ fun SabAppRoot(
                                 uiState = uiState,
                                 onTitleTap = viewModel::onAppTitleTapped,
                                 onEmployeeClick = { empId ->
+                                    viewModel.recordEmployeeViewed(empId)
                                     navController.navigate(buildProfileRoute(empId, "former"))
                                 },
                                 onQuickEditEmployee = ::openEditDialog,
