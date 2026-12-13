@@ -94,7 +94,7 @@ class SupabaseEmployeeSyncTest {
                 department = "Electroplating",
                 teamName = "Barrel Line A",
                 reportingPersonName = "Mr. Rahman",
-                customFieldsJson = "{\\\"Blood Group\\\":\\\"B+\\\",\\\"Emergency Contact\\\":\\\"01800000000\\\"}",
+                customFieldsJson = """{"Blood Group":"B+","Emergency Contact":"01800000000"}""",
                 contactNumber = "01861748157",
                 joiningDate = "2018-05-01",
                 remarks = "Line \"A\" supervisor\nNight shift",
@@ -126,7 +126,7 @@ class SupabaseEmployeeSyncTest {
         assertEquals(2, parsed.size)
         assertEquals("Barrel Line A", parsed[0].teamName)
         assertEquals("Mr. Rahman", parsed[0].reportingPersonName)
-        assertEquals("{\\\"Blood Group\\\":\\\"B+\\\",\\\"Emergency Contact\\\":\\\"01800000000\\\"}", parsed[0].customFieldsJson)
+        assertEquals("""{"Blood Group":"B+","Emergency Contact":"01800000000"}""", parsed[0].customFieldsJson)
         assertEquals("01861748157", parsed[0].contactNumber)
         assertEquals("Line \"A\" supervisor\nNight shift", parsed[0].remarks)
         assertEquals(EmploymentStatus.RESIGNED, parsed[1].status)
