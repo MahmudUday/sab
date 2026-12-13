@@ -250,8 +250,8 @@ object BackupSerializer {
             if (id.isBlank() || name.isBlank()) return@forEachIndexed
 
             val department = InitialEmployeeSeed.normalizeSpaces(col("department", 3))
-            val teamName = InitialEmployeeSeed.normalizeSpaces(col("team", 4))
-            val reportingPersonName = InitialEmployeeSeed.normalizeSpaces(col("reporting", 5))
+            val teamName = InitialEmployeeSeed.normalizeSpaces(colMap?.get("team")?.let { row.getOrNull(it) }.orEmpty())
+            val reportingPersonName = InitialEmployeeSeed.normalizeSpaces(colMap?.get("reporting")?.let { row.getOrNull(it) }.orEmpty())
             val statusStr = col("status", 4)
             val rawJoiningDate = InitialEmployeeSeed.normalizeSpaces(col("joining", 5))
             val joiningDate = if (Regex("^\\d{2}-\\d{2}-\\d{4}$").matches(rawJoiningDate)) {
