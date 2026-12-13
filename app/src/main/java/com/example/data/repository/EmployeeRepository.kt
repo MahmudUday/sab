@@ -177,6 +177,81 @@ class EmployeeRepository(
 
     suspend fun ensureDefaultSectionSlots() = withContext(Dispatchers.IO) {
         employeeDao.insertSectionProfilesIgnore(SectionSlot.defaultEmptyProfiles())
+        migrateSectionLeadershipToManagement()
+    }
+
+    /**
+     * One-time, idempotent bridge: Section Leadership profiles become regular
+     * Management directory records while retaining their local/cloud portraits.
+     * Stable IDs prevent duplicates across launches and devices.
+     */
+    private suspend fun migrateSectionLeadershipToManagement() {
+        val profiles = employeeDao.getSectionProfilesOnce()
+        val employees = employeeDao.getAllEmployeesOnce()
+        val existingNames = employees.map { it.fullName.trim().lowercase(Locale.ROOT) }.toSet()
+        profiles.sortedBy { it.displayOrder }.forEachIndexed { index, profile ->
+            val name = profile.fullName.trim()
+            if (name.isBlank()) return@forEachIndexed
+            val stableId = when (profile.slotKey) {
+                "chinese_boss_01" -> "MGT-001"
+                "chinese_boss_02" -> "MGT-002"
+                "supervisor" -> "MGT-003"
+                else -> "MGT-${(index + 1).toString().padStart(3, '0')}"
+            }
+            if (employeeDao.countByEmployeeId(stableId) > 0 ||
+                name.lowercase(Locale.ROOT) in existingNames
+            ) return@forEachIndexed
+
+            val now = maxOf(System.currentTimeMillis(), profile.updatedAt)
+            val localPhoto = profile.photoPath?.takeIf { File(it).exists() }
+            val remotePhoto = profile.remotePhotoUrl?.takeIf { it.isNotBlank() }
+            val photoHash = profile.photoHash?.takeIf { it.isNotBlank() }
+            val needsUpload = localPhoto != null && remotePhoto == null && photoHash != null
+            val employee = EmployeeEntity(
+                employeeId = stableId,
+                fullName = name,
+                designation = profile.designation.ifBlank { "Management" },
+                department = Department.MANAGEMENT.displayName,
+                teamName = profile.department,
+                reportingPersonName = "",
+                photoPath = localPhoto,
+                joiningDate = "",
+                contactNumber = profile.contactInfo,
+                remarks = profile.remarks,
+                status = EmploymentStatus.ACTIVE,
+                createdAt = now,
+                updatedAt = now,
+                photoHash = photoHash,
+                remotePhotoUrl = remotePhoto,
+                photoSyncStatus = when {
+                    needsUpload -> PhotoSyncStatus.PENDING_UPLOAD
+                    remotePhoto != null -> PhotoSyncStatus.SYNCED
+                    else -> PhotoSyncStatus.NONE
+                },
+                photoUpdatedAt = profile.photoUpdatedAt,
+                customFieldsJson = """{"source":"Section Leadership","original_department":"${profile.department.replace("\"", "\\\"")}"}"""
+            )
+            val pendingPhoto = if (needsUpload) PendingPhotoSyncEntity(
+                employeeId = stableId,
+                localFilePath = localPhoto!!.absolutePath,
+                photoHash = photoHash!!,
+                storageObjectPath = SupabaseConfig.buildObjectPath(stableId, photoHash),
+                action = PhotoSyncAction.UPLOAD,
+                enqueuedAt = now
+            ) else null
+            employeeDao.addEmployeeWithHistory(
+                employee = employee,
+                initialHistory = StatusHistoryEntity(
+                    employeeId = stableId,
+                    previousStatus = null,
+                    newStatus = EmploymentStatus.ACTIVE,
+                    effectiveDate = todayIso(),
+                    remarks = "Migrated from Section Leadership",
+                    changedAt = now
+                ),
+                pendingPhotoSync = pendingPhoto
+            )
+        }
     }
 
     suspend fun saveSectionProfile(
