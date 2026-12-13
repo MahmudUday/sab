@@ -45,6 +45,55 @@ class ExcelWorkbookCodecTest {
     }
 
     @Test
+    fun suppliedRosterFileNamesForceCanonicalDepartmentsAndKeepSourceDesignations() {
+        assertEquals(Department.QC, ExcelWorkbookCodec.suggestedDepartmentForFileName("QC.xlsx"))
+        assertEquals(
+            Department.RECEIVER_DELIVERY,
+            ExcelWorkbookCodec.suggestedDepartmentForFileName("Receiver& Delivery.xlsx")
+        )
+
+        val qcCsv = """
+            ID,Name,Designation,DEPARTMENT,JOINING,Mobile Number
+            2704,TIPUL CHAKMA,Junior Operator,IPQC,2022-08-14,01674314688
+            4356,Sohel Rana,Helper,FQC,2025-05-08,01824127211
+        """.trimIndent()
+        val qcRaw = ExcelWorkbookCodec.parseExcelInputStream(
+            ByteArrayInputStream(qcCsv.toByteArray(Charsets.UTF_8)),
+            "QC.xlsx"
+        )
+        val qcPreview = ExcelWorkbookCodec.buildPreviewFromRaw(
+            raw = qcRaw,
+            fileName = "QC.xlsx",
+            existingEmployeeIds = emptySet()
+        )
+        assertEquals(2, qcPreview.validCount)
+        assertTrue(qcPreview.rows.all { it.resolvedDepartment == Department.QC })
+        assertEquals("Junior Operator", qcPreview.rows[0].designation)
+        assertEquals("Helper", qcPreview.rows[1].designation)
+
+        val receiverCsv = """
+            ID,Name,Designation,DEPARTMENT,JOINING,Mobile Number
+            2349,Bijoy Kumar Roy,Supervisor,Scheduler,2021-12-12,01717274423
+            4150,Akramul Haq,Helper,Delivery,2024-11-07,01993578509
+            4991,Tanbir Hossen,Scanner,Order Follower,2026-09-02,01631227299
+        """.trimIndent()
+        val receiverRaw = ExcelWorkbookCodec.parseExcelInputStream(
+            ByteArrayInputStream(receiverCsv.toByteArray(Charsets.UTF_8)),
+            "Receiver& Delivery.xlsx"
+        )
+        val receiverPreview = ExcelWorkbookCodec.buildPreviewFromRaw(
+            raw = receiverRaw,
+            fileName = "Receiver& Delivery.xlsx",
+            existingEmployeeIds = emptySet()
+        )
+        assertEquals(3, receiverPreview.validCount)
+        assertTrue(receiverPreview.rows.all { it.resolvedDepartment == Department.RECEIVER_DELIVERY })
+        assertEquals("Supervisor", receiverPreview.rows[0].designation)
+        assertEquals("Helper", receiverPreview.rows[1].designation)
+        assertEquals("Scanner", receiverPreview.rows[2].designation)
+    }
+
+    @Test
     fun csvAndExcelFallbackFlagsDbDuplicatesFileDuplicatesAndInvalidDepartmentsAndSupportsInlineRevalidation() {
         val csvContent = """
             Employee ID,Name,Phone Number,Designation,Joining Date,Department
