@@ -312,8 +312,8 @@ fun SabAppRoot(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val visibleTopLevelDestinations = remember(uiState.isOwnerSignedIn && uiState.isManagementMode) {
-        if (uiState.isOwnerSignedIn && uiState.isManagementMode) topLevelDestinations
+    val visibleTopLevelDestinations = remember(uiState.isOwnerSignedIn) {
+        if (uiState.isOwnerSignedIn) topLevelDestinations
         else topLevelDestinations.filterNot { it.route == ROUTE_ACTIVITY }
     }
     val isTopLevelRoute = visibleTopLevelDestinations.any { dest ->
@@ -543,7 +543,7 @@ fun SabAppRoot(
                         }
 
                         composable(ROUTE_ACTIVITY) {
-                            if (uiState.isOwnerSignedIn && uiState.isManagementMode) {
+                            if (uiState.isOwnerSignedIn) {
                                 ActivityScreen(
                                     uiState = uiState,
                                     onEmployeeClick = { empId ->
