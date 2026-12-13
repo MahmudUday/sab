@@ -598,8 +598,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         contactInfo: String,
         remarks: String,
         pendingPhotoUri: Uri?,
-        removeExistingPhoto: Boolean,
-        customFieldsJson: String = existing.customFieldsJson
+        removeExistingPhoto: Boolean
     ) {
         viewModelScope.launch {
             if (!requireAdminAuthorized()) return@launch
@@ -1071,7 +1070,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         departureRemarks: String?,
         needsVerification: Boolean,
         pendingPhotoUri: Uri?,
-        removeExistingPhoto: Boolean
+        removeExistingPhoto: Boolean,
+        customFieldsJson: String = existing.customFieldsJson
     ) {
         viewModelScope.launch {
             if (!requireAdminAuthorized()) return@launch
