@@ -438,11 +438,11 @@ object ExcelWorkbookCodec {
                     idCol = idx
                 nameCol == null && (norm == "name" || norm == "full name" || norm == "employee name" || norm == "worker name") ->
                     nameCol = idx
-                phoneCol == null && (norm == "phone number" || norm == "phone" || norm == "contact number" || norm == "contact" || norm == "mobile" || norm == "phone no") ->
+                phoneCol == null && (norm == "phone number" || norm == "phone" || norm == "contact number" || norm == "contact" || norm == "mobile" || norm == "mobile number" || norm == "mobile no" || norm == "phone no") ->
                     phoneCol = idx
                 desigCol == null && (norm == "designation" || norm == "role" || norm == "title" || norm == "position" || norm == "post") ->
                     desigCol = idx
-                joinCol == null && (norm == "joining date" || norm == "join date" || norm == "date of joining" || norm == "doj" || norm == "joined") ->
+                joinCol == null && (norm == "joining date" || norm == "joining" || norm == "join date" || norm == "date of joining" || norm == "doj" || norm == "joined") ->
                     joinCol = idx
                 deptCol == null && (norm == "department" || norm == "dept" || norm == "section") ->
                     deptCol = idx
