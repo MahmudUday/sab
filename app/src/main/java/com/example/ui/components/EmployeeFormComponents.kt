@@ -509,6 +509,8 @@ fun EmployeeFormDialog(
                         fullName,
                         designation,
                         department,
+                        teamName.trim(),
+                        reportingPersonName.trim(),
                         joiningDate,
                         contactNumber,
                         remarks,
