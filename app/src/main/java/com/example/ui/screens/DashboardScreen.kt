@@ -186,25 +186,76 @@ fun DashboardScreen(
             }
 
             item(key = "workforce_overview_title", contentType = "section_intro") {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF101B2D),
+                                    Color(0xFF11131C),
+                                    Color(0xFF211638)
+                                )
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(listOf(sabColors.accent.copy(alpha = 0.65f),
+                                sabColors.silver.copy(alpha = 0.18f), Color(0xFF9666F5).copy(alpha = 0.45f))),
+                            RoundedCornerShape(28.dp)
+                        )
+                        .padding(20.dp)
                 ) {
-                    Text(
-                        "WORKFORCE OVERVIEW",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = sabColors.accent
-                    )
-                    Text(
-                        "At a glance",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        "Live snapshot of your employee directory",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("WORKFORCE OVERVIEW", style = MaterialTheme.typography.labelSmall,
+                                color = sabColors.accent)
+                            Text("People, at a glance.", style = MaterialTheme.typography.headlineSmall,
+                                color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Your live employee directory", style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB8C1D1))
+                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(uiState.totalCount.toString(), style = MaterialTheme.typography.displaySmall,
+                                    color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("TOTAL STAFF", style = MaterialTheme.typography.labelSmall,
+                                    color = sabColors.accent, modifier = Modifier.padding(bottom = 7.dp))
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.size(76.dp).clip(RoundedCornerShape(24.dp))
+                                .background(Brush.linearGradient(listOf(sabColors.accent.copy(alpha = 0.24f),
+                                    Color(0xFF9666F5).copy(alpha = 0.20f))))
+                                .border(1.dp, sabColors.accent.copy(alpha = 0.42f), RoundedCornerShape(24.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Outlined.Groups, contentDescription = null,
+                                tint = Color(0xFFEAF3FF), modifier = Modifier.size(39.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(15.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "ACTIVE" to uiState.activeCount,
+                            "RESIGNED" to uiState.resignedCount,
+                            "TERMINATED" to uiState.terminatedCount
+                        ).forEach { (label, value) ->
+                            Column(
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
+                                    .background(Color.White.copy(alpha = 0.07f))
+                                    .padding(horizontal = 9.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(value.toString(), style = MaterialTheme.typography.titleLarge,
+                                    color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(label, style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFB8C1D1), maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
 
