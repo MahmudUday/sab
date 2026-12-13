@@ -737,7 +737,7 @@ fun SabAppRoot(
                 editingEmployee = null
                 formError = null
             },
-            onSave = { id, name, desig, dept, team, reportingPerson, joinDate, contact, remarks, status, leavingDate, departureRemarks, verify, photoUri, removePhoto ->
+            onSave = { id, name, desig, dept, team, reportingPerson, joinDate, contact, remarks, status, leavingDate, departureRemarks, verify, photoUri, removePhoto, customFieldsJson ->
                 val target = editingEmployee
                 if (target == null) {
                     viewModel.addEmployee(
@@ -751,7 +751,8 @@ fun SabAppRoot(
                         contactNumber = contact,
                         remarks = remarks,
                         needsVerification = verify,
-                        pendingPhotoUri = photoUri
+                        pendingPhotoUri = photoUri,
+                        customFieldsJson = customFieldsJson
                     )
                 } else {
                     viewModel.updateEmployee(
@@ -770,7 +771,8 @@ fun SabAppRoot(
                         departureRemarks = departureRemarks,
                         needsVerification = verify,
                         pendingPhotoUri = photoUri,
-                        removeExistingPhoto = removePhoto
+                        removeExistingPhoto = removePhoto,
+                        customFieldsJson = customFieldsJson
                     )
                 }
             }
