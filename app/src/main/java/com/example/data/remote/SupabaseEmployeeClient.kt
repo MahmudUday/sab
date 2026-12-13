@@ -571,7 +571,6 @@ object SupabaseEmployeeMapper {
                 append("\"team_name\":${q(r.teamName)},")
                 append("\"reporting_person_name\":${q(r.reportingPersonName)},")
                 append("\"custom_fields_json\":${q(r.customFieldsJson)},")
-                append("\"custom_fields_json\":${q(r.customFieldsJson)},")
                 append("\"contact_number\":${q(r.contactNumber)},")
                 append("\"joining_date\":${q(r.joiningDate)},")
                 append("\"remarks\":${q(r.remarks)},")
@@ -613,7 +612,6 @@ object SupabaseEmployeeMapper {
             department = str(obj, "department").ifBlank { "Electroplaters" },
             teamName = str(obj, "team_name").trim(),
             reportingPersonName = str(obj, "reporting_person_name").trim(),
-            customFieldsJson = str(obj, "custom_fields_json").ifBlank { "{}" },
             customFieldsJson = str(obj, "custom_fields_json").ifBlank { "{}" },
             contactNumber = str(obj, "contact_number").trim(),
             joiningDate = str(obj, "joining_date").trim(),
