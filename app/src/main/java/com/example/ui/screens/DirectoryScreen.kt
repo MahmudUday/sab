@@ -153,7 +153,17 @@ fun DirectoryScreen(
                 onTitleTap = onTitleTap
             )
 
-            // Instant Offline Search Field inside a crisp Liquid Glass container
+            // Premium directory search surface
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text("PEOPLE DIRECTORY", style = MaterialTheme.typography.labelSmall,
+                    color = sabColors.accent)
+                Text("Find your people", style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground)
+            }
+
             val fieldColors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = Color.Transparent,
                 unfocusedBorderColor = Color.Transparent,
@@ -161,14 +171,14 @@ fun DirectoryScreen(
                 unfocusedContainerColor = Color.Transparent,
                 cursorColor = sabColors.accentSoft
             )
-            val searchShape = remember { RoundedCornerShape(16.dp) }
+            val searchShape = remember { RoundedCornerShape(21.dp) }
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .liquidGlassSurface(
-                        cornerRadius = 16.dp,
+                        cornerRadius = 21.dp,
                         elevated = true,
                         accentBorder = if (isSearchFocused) sabColors.accent else null
                     )
