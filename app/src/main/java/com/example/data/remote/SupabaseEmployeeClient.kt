@@ -29,7 +29,8 @@ data class SupabaseEmployeeRecord(
     val photoHash: String? = null,
     val photoUpdatedAt: Long = 0L,
     val createdAt: Long = 0L,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val customFieldsJson: String = "{}"
 ) {
     fun toEntity(
         existingLocal: EmployeeEntity? = null,
@@ -50,6 +51,7 @@ data class SupabaseEmployeeRecord(
             department = department,
             teamName = teamName,
             reportingPersonName = reportingPersonName,
+            customFieldsJson = customFieldsJson,
             photoPath = localPhotoPathToKeep,
             joiningDate = joiningDate,
             contactNumber = contactNumber,
@@ -81,6 +83,7 @@ data class SupabaseEmployeeRecord(
                 department = entity.department.trim().ifBlank { "Electroplating" },
                 teamName = entity.teamName.trim(),
                 reportingPersonName = entity.reportingPersonName.trim(),
+                customFieldsJson = entity.customFieldsJson,
                 contactNumber = entity.contactNumber.trim(),
                 joiningDate = entity.joiningDate.trim(),
                 remarks = entity.remarks.trim(),
@@ -267,6 +270,7 @@ object SupabaseSchemaSql {
             department TEXT NOT NULL DEFAULT 'Electroplating',
             team_name TEXT NOT NULL DEFAULT '',
             reporting_person_name TEXT NOT NULL DEFAULT '',
+            custom_fields_json TEXT NOT NULL DEFAULT '{}',
             contact_number TEXT NOT NULL DEFAULT '',
             joining_date TEXT NOT NULL DEFAULT '',
             remarks TEXT NOT NULL DEFAULT '',
@@ -286,6 +290,7 @@ object SupabaseSchemaSql {
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS department TEXT NOT NULL DEFAULT 'Electroplating';
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS team_name TEXT NOT NULL DEFAULT '';
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS reporting_person_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS custom_fields_json TEXT NOT NULL DEFAULT '{}';
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS contact_number TEXT NOT NULL DEFAULT '';
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS joining_date TEXT NOT NULL DEFAULT '';
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS remarks TEXT NOT NULL DEFAULT '';
@@ -565,6 +570,7 @@ object SupabaseEmployeeMapper {
                 append("\"department\":${q(r.department)},")
                 append("\"team_name\":${q(r.teamName)},")
                 append("\"reporting_person_name\":${q(r.reportingPersonName)},")
+                append("\"custom_fields_json\":${q(r.customFieldsJson)},")
                 append("\"contact_number\":${q(r.contactNumber)},")
                 append("\"joining_date\":${q(r.joiningDate)},")
                 append("\"remarks\":${q(r.remarks)},")
@@ -606,6 +612,7 @@ object SupabaseEmployeeMapper {
             department = str(obj, "department").ifBlank { "Electroplaters" },
             teamName = str(obj, "team_name").trim(),
             reportingPersonName = str(obj, "reporting_person_name").trim(),
+            customFieldsJson = str(obj, "custom_fields_json").ifBlank { "{}" },
             contactNumber = str(obj, "contact_number").trim(),
             joiningDate = str(obj, "joining_date").trim(),
             remarks = str(obj, "remarks").trim(),
