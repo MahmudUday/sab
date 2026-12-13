@@ -287,9 +287,9 @@ class HttpUrlConnectionSupabaseClient(
             if (code in 200..299) {
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val rows = SupabasePayloadMapper.parseEmployeePhotosArray(body)
-                if (rows.isNotEmpty()) {
-                    return@runCatching rows
-                }
+                // An empty, successfully queried reference table is authoritative.
+                // Do not crawl every Storage folder on every routine sync.
+                return@runCatching rows
             } else if (code == 404) {
                 tableMissing = true
             } else {
