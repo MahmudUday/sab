@@ -617,9 +617,9 @@ private fun DashboardKpiCard(
         label = "dashboard_kpi_count"
     )
     LiquidGlassCard(
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(24.dp),
         elevated = true,
-        accentBorderColor = iconTint.copy(alpha = 0.48f),
+        accentBorderColor = iconTint.copy(alpha = 0.62f),
         onClick = onClick,
         modifier = modifier
     ) {
@@ -631,7 +631,7 @@ private fun DashboardKpiCard(
                         colors = listOf(iconTint.copy(alpha = 0.13f), Color.Transparent)
                     )
                 )
-                .padding(15.dp)
+                .padding(horizontal = 16.dp, vertical = 17.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -640,13 +640,13 @@ private fun DashboardKpiCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .border(
                             width = 0.75.dp,
                             color = iconTint.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(14.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -654,7 +654,7 @@ private fun DashboardKpiCard(
                         imageVector = icon,
                         contentDescription = title,
                         tint = iconTint,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
                 Text(
