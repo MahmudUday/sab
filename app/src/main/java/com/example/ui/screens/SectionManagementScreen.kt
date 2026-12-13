@@ -196,7 +196,7 @@ private fun SectionAccessBanner(
 ) {
     val sabColors = SabTheme.colors
     LiquidGlassCard(
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(20.dp),
         elevated = isManagementMode,
         accentBorderColor = if (isManagementMode) sabColors.accent.copy(alpha = 0.45f) else null,
         modifier = Modifier
@@ -287,7 +287,7 @@ private fun SectionProfileCard(
     }
 
     LiquidGlassCard(
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(24.dp),
         elevated = profile.isAssigned,
         accentBorderColor = if (profile.isAssigned) sabColorsSilver.copy(alpha = 0.28f) else null,
         modifier = Modifier
