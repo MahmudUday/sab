@@ -14,6 +14,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -453,11 +455,13 @@ fun SabAppRoot(
                             if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
                                 val dir = if (toIdx > fromIdx) 1 else -1
                                 slideInHorizontally(
-                                    animationSpec = tween(220, easing = SabPremiumEasing),
-                                    initialOffsetX = { fullWidth -> dir * (fullWidth / 10) }
-                                ) + fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                                    animationSpec = tween(260, easing = SabPremiumEasing),
+                                    initialOffsetX = { fullWidth -> dir * (fullWidth / 12) }
+                                ) + fadeIn(animationSpec = tween(230, easing = FastOutSlowInEasing)) +
+                                    scaleIn(initialScale = 0.985f, animationSpec = tween(260, easing = SabPremiumEasing))
                             } else {
-                                fadeIn(animationSpec = tween(190, easing = FastOutSlowInEasing))
+                                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                                    scaleIn(initialScale = 0.99f, animationSpec = tween(240, easing = SabPremiumEasing))
                             }
                         },
                         exitTransition = {
@@ -467,15 +471,15 @@ fun SabAppRoot(
                                 slideOutHorizontally(
                                     animationSpec = tween(240, easing = SabPremiumEasing),
                                     targetOffsetX = { fullWidth -> -fullWidth / 6 }
-                                ) + fadeOut(animationSpec = tween(190))
+                                ) + fadeOut(animationSpec = tween(210)) + scaleOut(targetScale = 0.985f, animationSpec = tween(230, easing = SabPremiumEasing))
                             } else if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
                                 val dir = if (toIdx > fromIdx) -1 else 1
                                 slideOutHorizontally(
                                     animationSpec = tween(200, easing = SabPremiumEasing),
                                     targetOffsetX = { fullWidth -> dir * (fullWidth / 12) }
-                                ) + fadeOut(animationSpec = tween(170))
+                                ) + fadeOut(animationSpec = tween(190)) + scaleOut(targetScale = 0.99f, animationSpec = tween(210, easing = SabPremiumEasing))
                             } else {
-                                fadeOut(animationSpec = tween(160))
+                                fadeOut(animationSpec = tween(180)) + scaleOut(targetScale = 0.99f, animationSpec = tween(190, easing = SabPremiumEasing))
                             }
                         },
                         popEnterTransition = {
@@ -483,13 +487,13 @@ fun SabAppRoot(
                                 slideInHorizontally(
                                     animationSpec = tween(230, easing = SabPremiumEasing),
                                     initialOffsetX = { fullWidth -> -fullWidth / 6 }
-                                ) + fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing))
+                                ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.985f, animationSpec = tween(240, easing = SabPremiumEasing))
                             } else {
-                                fadeIn(animationSpec = tween(180))
+                                fadeIn(animationSpec = tween(200)) + scaleIn(initialScale = 0.99f, animationSpec = tween(220, easing = SabPremiumEasing))
                             }
                         },
                         popExitTransition = {
-                            fadeOut(animationSpec = tween(170))
+                            fadeOut(animationSpec = tween(190)) + scaleOut(targetScale = 0.99f, animationSpec = tween(210, easing = SabPremiumEasing))
                         }
                     ) {
                         composable(ROUTE_DIRECTORY) {
