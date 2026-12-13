@@ -724,6 +724,8 @@ fun SabAppRoot(
                         fullName = name,
                         designation = desig,
                         department = dept,
+                        teamName = team,
+                        reportingPersonName = reportingPerson,
                         joiningDate = joinDate,
                         contactNumber = contact,
                         remarks = remarks,
