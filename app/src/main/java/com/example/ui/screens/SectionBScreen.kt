@@ -134,9 +134,20 @@ fun SectionBScreen(
                         ) {
                             Icon(Icons.Outlined.Apartment, contentDescription = null, tint = SabTheme.colors.accent, modifier = Modifier.size(27.dp))
                         }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(department.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Text("$active active  •  ${employees.size} total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(department.displayName, style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                            Text(department.description, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(SabTheme.colors.statusActive))
+                                Text("$active active  •  ${employees.size} total",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(employees.size.toString().padStart(2, '0'),
