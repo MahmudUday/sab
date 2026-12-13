@@ -398,7 +398,7 @@ private fun EmployeeProfilePageContent(
                                 border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Text(
-                                    text = "EMPLOYEE ID  \${employee.employeeId}",
+                                    text = "EMPLOYEE ID  ${employee.employeeId}",
                                     style = SabNumericBadgeStyle,
                                     color = sabColors.silver,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
