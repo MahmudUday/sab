@@ -391,67 +391,71 @@ private fun EmployeeProfilePageContent(
                     modifier = Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(30.dp),
+                            shape = RoundedCornerShape(25.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+                            border = BorderStroke(1.dp, sabColors.accent.copy(alpha = 0.42f)),
                             modifier = Modifier
-                                .padding(top = 4.dp)
-                                .liquidGlassSurface(
-                                    cornerRadius = 32.dp,
-                                    elevated = true,
-                                    accentBorder = sabColors.accent
-                                )
+                                .liquidGlassSurface(cornerRadius = 27.dp, elevated = true, accentBorder = sabColors.accent)
                                 .padding(4.dp)
                         ) {
                             EmployeeAvatar(
                                 fullName = employee.fullName,
                                 photoPath = employee.photoPath,
                                 remotePhotoUrl = employee.remotePhotoUrl,
-                                size = 164.dp,
+                                size = 112.dp,
                                 needsVerification = employee.needsVerification
                             )
                         }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
-                            shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Text(
-                                text = "EMPLOYEE ID  ${employee.employeeId}",
-                                style = SabNumericBadgeStyle,
-                                color = sabColors.silver,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                text = "EMPLOYEE PROFILE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = sabColors.accent
                             )
+                            Text(
+                                text = employee.fullName,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = employee.designation.ifBlank { "Designation not specified" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = Department.normalizeForDisplay(employee.department),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = sabColors.silver,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Text(
+                                    text = "ID  ${employee.employeeId}",
+                                    style = SabNumericBadgeStyle,
+                                    color = sabColors.accent,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                )
+                            }
+                            StatusBadge(status = employee.status)
                         }
-                        Text(
-                            text = employee.fullName,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Text(
-                            text = employee.designation.ifBlank { "Designation not specified" },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Text(
-                            text = Department.normalizeForDisplay(employee.department),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = sabColors.silver,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        StatusBadge(status = employee.status)
                     }
                     if (isSyncFailed || isSyncPending) {
                         val badgeTint = if (isSyncFailed) sabColors.statusTerminated else sabColors.verificationAmber
