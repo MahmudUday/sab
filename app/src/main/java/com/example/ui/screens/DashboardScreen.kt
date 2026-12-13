@@ -207,54 +207,84 @@ fun DashboardScreen(
                         )
                         .padding(20.dp)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("WORKFORCE OVERVIEW", style = MaterialTheme.typography.labelSmall,
-                                color = sabColors.accent)
-                            Text("People, at a glance.", style = MaterialTheme.typography.headlineSmall,
-                                color = Color.White, fontWeight = FontWeight.SemiBold)
-                            Text("Your live employee directory", style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFB8C1D1))
-                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(uiState.totalCount.toString(), style = MaterialTheme.typography.displaySmall,
-                                    color = Color.White, fontWeight = FontWeight.Bold)
-                                Text("TOTAL STAFF", style = MaterialTheme.typography.labelSmall,
-                                    color = sabColors.accent, modifier = Modifier.padding(bottom = 7.dp))
-                            }
-                        }
-                        Box(
-                            modifier = Modifier.size(76.dp).clip(RoundedCornerShape(24.dp))
-                                .background(Brush.linearGradient(listOf(sabColors.accent.copy(alpha = 0.24f),
-                                    Color(0xFF9666F5).copy(alpha = 0.20f))))
-                                .border(1.dp, sabColors.accent.copy(alpha = 0.42f), RoundedCornerShape(24.dp)),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Outlined.Groups, contentDescription = null,
-                                tint = Color(0xFFEAF3FF), modifier = Modifier.size(39.dp))
-                        }
-                    }
-                    Spacer(Modifier.height(15.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            "ACTIVE" to uiState.activeCount,
-                            "RESIGNED" to uiState.resignedCount,
-                            "TERMINATED" to uiState.terminatedCount
-                        ).forEach { (label, value) ->
                             Column(
-                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
-                                    .background(Color.White.copy(alpha = 0.07f))
-                                    .padding(horizontal = 9.dp, vertical = 9.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(value.toString(), style = MaterialTheme.typography.titleLarge,
-                                    color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Text(label, style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFB8C1D1), maxLines = 1)
+                                Text(
+                                    "WORKFORCE OVERVIEW",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sabColors.accent
+                                )
+                                Text(
+                                    "People, at a glance.",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "Your live employee directory",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFB8C1D1),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
+                            Box(
+                                modifier = Modifier.size(58.dp)
+                                    .clip(RoundedCornerShape(19.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                sabColors.accent.copy(alpha = 0.24f),
+                                                Color(0xFF9666F5).copy(alpha = 0.20f)
+                                            )
+                                        )
+                                    )
+                                    .border(
+                                        1.dp,
+                                        sabColors.accent.copy(alpha = 0.42f),
+                                        RoundedCornerShape(19.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Groups,
+                                    contentDescription = null,
+                                    tint = Color(0xFFEAF3FF),
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                uiState.totalCount.toString(),
+                                style = MaterialTheme.typography.displaySmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                "TOTAL STAFF",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = sabColors.accent,
+                                modifier = Modifier.padding(bottom = 7.dp)
+                            )
                         }
                     }
                 }
@@ -831,22 +861,23 @@ private fun DashboardKpiCard(
                         colors = listOf(iconTint.copy(alpha = 0.13f), Color.Transparent)
                     )
                 )
-                .padding(horizontal = 16.dp, vertical = 17.dp)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .border(
                             width = 0.75.dp,
                             color = iconTint.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(12.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -854,25 +885,25 @@ private fun DashboardKpiCard(
                         imageVector = icon,
                         contentDescription = title,
                         tint = iconTint,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 Text(
-                    text = animatedCount.toString(),
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = animatedCount.toString(),
+                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false,
+                overflow = TextOverflow.Clip
             )
         }
     }
