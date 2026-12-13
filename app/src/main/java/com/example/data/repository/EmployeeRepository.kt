@@ -1107,10 +1107,7 @@ class EmployeeRepository(
 
         var finalReport = report
         if (report.schemaHealthy && !report.permissionDenied && !report.isOffline && report.isConfigured) {
-            val preloadedRecords = report.syncedRemotePhotos.takeIf { it.isNotEmpty() }
-            val recovery = photoSyncEngine.recoverPhotosFromSupabase(
-                preloadedRemoteRecords = preloadedRecords
-            ) { done, total, detail ->
+            val recovery = photoSyncEngine.recoverMissingLocalPhotosFast { done, total, detail ->
                 onProgress(
                     CloudSyncProgress(
                         stage = "Caching Cloud Photos",
