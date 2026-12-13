@@ -152,7 +152,7 @@ fun SettingsScreen(
                 // Appearance / Theme Selector
                 item(key = "appearance") {
                     LiquidGlassCard(
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(24.dp),
                         elevated = true,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -252,7 +252,7 @@ fun SettingsScreen(
                     }
 
                     LiquidGlassCard(
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(24.dp),
                         accentBorderColor = if (isFailed) sabColors.statusTerminated.copy(alpha = 0.5f) else null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -494,7 +494,7 @@ fun SettingsScreen(
                     val photoSizeLabel = remember(stats.offlinePhotoBytes) { formatStorageBytes(stats.offlinePhotoBytes) }
 
                     LiquidGlassCard(
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -616,7 +616,7 @@ fun SettingsScreen(
                 if (uiState.isOwnerSignedIn || uiState.isAdminLoginRevealed) {
                     item(key = "owner_access") {
                         LiquidGlassCard(
-                            shape = MaterialTheme.shapes.large,
+                            shape = RoundedCornerShape(24.dp),
                             elevated = uiState.isOwnerSignedIn,
                             accentBorderColor = if (uiState.isManagementMode) sabColors.accent else null,
                             modifier = Modifier.fillMaxWidth()
@@ -751,7 +751,7 @@ fun SettingsScreen(
                 if (uiState.isManagementMode) {
                     item(key = "management") {
                         LiquidGlassCard(
-                            shape = MaterialTheme.shapes.large,
+                            shape = RoundedCornerShape(24.dp),
                             elevated = true,
                             accentBorderColor = sabColors.accent,
                             modifier = Modifier.fillMaxWidth()
@@ -860,7 +860,7 @@ fun SettingsScreen(
                 if (uiState.isManagementMode) {
                     item(key = "backup") {
                         LiquidGlassCard(
-                            shape = MaterialTheme.shapes.large,
+                            shape = RoundedCornerShape(24.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1022,7 +1022,7 @@ fun SettingsScreen(
                 item(key = "danger") {
                     AnimatedVisibility(visible = uiState.isManagementMode && uiState.totalCount > 0) {
                         LiquidGlassCard(
-                            shape = MaterialTheme.shapes.large,
+                            shape = RoundedCornerShape(24.dp),
                             accentBorderColor = sabColors.statusTerminated,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -1062,7 +1062,7 @@ fun SettingsScreen(
                 item(key = "about") {
                     val aboutTapInteraction = remember { MutableInteractionSource() }
                     LiquidGlassCard(
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(
@@ -1141,7 +1141,7 @@ fun SettingsScreen(
                 // Developer Credit Footer Card
                 item(key = "developer_credit") {
                     LiquidGlassCard(
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(24.dp),
                         elevated = true,
                         accentBorderColor = sabColors.silver.copy(alpha = 0.45f),
                         modifier = Modifier
