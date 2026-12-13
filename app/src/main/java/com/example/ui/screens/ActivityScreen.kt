@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -67,7 +68,7 @@ fun ActivityScreen(
             if (uiState.recentStatusChanges.isNotEmpty()) {
                 item { ActivitySectionTitle("Status history", uiState.recentStatusChanges.size) }
                 item {
-                    LiquidGlassCard(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    LiquidGlassCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                         Column(modifier = Modifier.padding(vertical = 5.dp)) {
                             uiState.recentStatusChanges.forEachIndexed { index, entry ->
                                 ActivityHistoryRow(entry, employees[entry.employeeId]?.fullName, onEmployeeClick)
