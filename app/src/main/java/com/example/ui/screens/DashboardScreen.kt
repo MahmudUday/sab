@@ -101,10 +101,6 @@ fun DashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val sabColors = SabTheme.colors
-    var expandedDepartment by remember { mutableStateOf<String?>(null) }
-    val employeesByDepartment = remember(uiState.allEmployees) {
-        uiState.allEmployees.groupBy { it.department.ifBlank { "Other" } }
-    }
     LiquidGlassBackdrop(
         modifier = modifier.fillMaxSize()
     ) {
@@ -387,16 +383,10 @@ fun DashboardScreen(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                             ) {
                                 uiState.departmentStats.forEachIndexed { index, deptStat ->
-                                    val isExpanded = expandedDepartment == deptStat.department
-                                    val departmentEmployees = employeesByDepartment[deptStat.department]
-                                        .orEmpty()
-                                        .sortedWith(compareBy<EmployeeEntity> { it.status != EmploymentStatus.ACTIVE }.thenBy { it.fullName.lowercase() })
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
-                                                expandedDepartment = if (isExpanded) null else deptStat.department
-                                            }
+                                            .clickable { onNavigateToDirectoryWithDepartment(deptStat.department) }
                                             .padding(horizontal = 16.dp, vertical = 13.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -415,31 +405,10 @@ fun DashboardScreen(
                                             )
                                         }
                                         Text(
-                                            text = if (isExpanded) "Hide ▲" else "View ▼",
+                                            text = "View →",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = sabColors.accent
                                         )
-                                    }
-                                    if (isExpanded) {
-                                        if (departmentEmployees.isEmpty()) {
-                                            Text(
-                                                "No employee records in this department.",
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        } else {
-                                            departmentEmployees.forEach { employee ->
-                                                EmployeeRowCard(
-                                                    employee = employee,
-                                                    onClick = { onEmployeeClick(employee.employeeId) },
-                                                    onQuickEditClick = if (uiState.isManagementMode) {
-                                                        { onQuickEditEmployee(employee) }
-                                                    } else null,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
                                     }
                                     if (index < uiState.departmentStats.lastIndex) {
                                         HorizontalDivider(
