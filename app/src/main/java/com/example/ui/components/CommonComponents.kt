@@ -71,99 +71,113 @@ fun BrandHeader(
 ) {
     val sabColors = SabTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(26.dp)
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        sabColors.accentContainer.copy(alpha = 0.38f)
+                    )
+                )
+            )
+            .border(
+                BorderStroke(1.dp, Brush.linearGradient(
+                    colors = listOf(sabColors.glassBorderHighlight, sabColors.accent.copy(alpha = 0.26f), sabColors.glassBorderEdge)
+                )),
+                shape
+            )
+            .padding(horizontal = 17.dp, vertical = 15.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .liquidGlassSurface(
-                    cornerRadius = 24.dp,
-                    elevated = true,
-                    accentBorder = if (isManagementMode) sabColors.accent else null
-                )
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(sabColors.accent.copy(alpha = 0.13f))
+                    .border(1.dp, sabColors.accent.copy(alpha = 0.28f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Badge,
+                    contentDescription = null,
+                    tint = sabColors.accent,
+                    modifier = Modifier.size(23.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
                     .clickable(
                         interactionSource = interactionSource,
                         indication = null,
                         onClick = onTitleTap
                     )
                     .testTag("brand_title_tap_target"),
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .width(3.dp)
-                            .height(16.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(sabColors.accent, sabColors.silver.copy(alpha = 0.55f))
-                                )
-                            )
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Electroplating SAB",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "SAB • PEOPLE OPERATIONS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = sabColors.accent,
+                    maxLines = 1
+                )
+                Text(
+                    text = "Electroplating SAB",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 13.dp, top = 2.dp)
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            AnimatedVisibility(
-                visible = isManagementMode,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
+            AnimatedVisibility(visible = isManagementMode, enter = fadeIn(), exit = fadeOut()) {
                 Surface(
-                    color = sabColors.accentContainer.copy(alpha = 0.9f),
+                    color = sabColors.accent.copy(alpha = 0.13f),
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(0.75.dp, sabColors.accent.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .testTag("management_mode_badge")
+                    border = BorderStroke(0.8.dp, sabColors.accent.copy(alpha = 0.5f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AdminPanelSettings,
-                            contentDescription = "Management Mode Active",
-                            tint = sabColors.accent,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "ADMIN",
-                            style = SabNumericBadgeStyle,
-                            color = sabColors.accent
-                        )
+                        Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null,
+                            tint = sabColors.accent, modifier = Modifier.size(14.dp))
+                        Text("OWNER", style = SabNumericBadgeStyle, color = sabColors.accent)
                     }
                 }
             }
+        }
+        Spacer(modifier = Modifier.height(11.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(7.dp).clip(CircleShape).background(sabColors.statusActive)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.size(17.dp))
         }
     }
 }
