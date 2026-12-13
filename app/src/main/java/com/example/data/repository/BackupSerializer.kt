@@ -32,7 +32,7 @@ object BackupSerializer {
     ): String {
         val root = JSONObject()
         root.put("app", "SAB Electroplaters Employee Directory")
-        root.put("schemaVersion", 3)
+        root.put("schemaVersion", 4)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("totalCount", employees.size)
 
