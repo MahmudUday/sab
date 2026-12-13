@@ -119,7 +119,7 @@ class EmployeeCloudSyncEngine(
 
     /**
      * Ultra-fast first-install sync stage: fetches only essential employee profiles, remote photo URLs,
-     * and section leadership slots in 2 parallel HTTP requests and commits immediately to Room so
+     * and section leadership slots in 3 parallel HTTP requests and commits immediately to Room so
      * the UI & Coil render live cloud data right away without waiting for Storage tree crawls or bulk JPEG downloads.
      */
     suspend fun pullEssentialCloudRosterFirst(
@@ -138,6 +138,11 @@ class EmployeeCloudSyncEngine(
             }
 
             val remoteEmployees = remoteEmployeesRes.getOrThrow()
+            // Treat every essential first-install dataset as required. If history or section
+            // profiles fail to load, let the caller fall back to the full audited sync instead
+            // of marking the initial cloud pull complete with silently missing data.
+            val remoteSections = remoteSectionsRes.getOrThrow()
+            val remoteHistory = remoteHistoryRes.getOrThrow()
             val pendingQueue = employeeDao.getPendingEmployeeSyncsOnce()
             val pendingKeys = pendingQueue.map { normKey(it.employeeId) }.toSet()
 
@@ -184,7 +189,6 @@ class EmployeeCloudSyncEngine(
                 }
             }
 
-            val remoteHistory = remoteHistoryRes.getOrDefault(emptyList())
             val localHistoryKeys = employeeDao.getAllStatusHistoryOnce()
                 .map { historyKey(it.employeeId, it.changedAt, it.newStatus.name) }
                 .toSet()
@@ -201,14 +205,14 @@ class EmployeeCloudSyncEngine(
 
             var sectionsSynced = 0
             if (remoteSectionsRes.isSuccess) {
-                val remoteSections = remoteSectionsRes.getOrDefault(emptyList())
+                val remoteSectionsByKey = remoteSections
                     .associateBy { it.slotKey.lowercase(Locale.ROOT) }
                 val localSections = employeeDao.getSectionProfilesOnce()
                     .associateBy { it.slotKey.lowercase(Locale.ROOT) }
                 val sectionUpserts = mutableListOf<SectionProfileEntity>()
                 for (slot in SectionSlot.entries) {
                     val k = slot.slotKey.lowercase(Locale.ROOT)
-                    val remoteSlot = remoteSections[k] ?: continue
+                    val remoteSlot = remoteSectionsByKey[k] ?: continue
                     val localSlot = localSections[k]
                     if (localSlot == null || (!localSlot.pendingSync && remoteSlot.updatedAt >= localSlot.updatedAt)) {
                         val keepPhoto = localSlot?.photoPath?.takeIf { localFileExists(it) }
