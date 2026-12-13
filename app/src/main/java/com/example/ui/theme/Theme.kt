@@ -54,8 +54,8 @@ data class SabSemanticColors(
 
 private val DarkSemanticColors = SabSemanticColors(
     isDark = true,
-    accent = PlatinumWhite,
-    accentSoft = MetallicSilver,
+    accent = ElectricBlue,
+    accentSoft = ElectricPurple,
     accentContainer = DarkAccentContainer,
     silver = DarkSilverText,
     glassTop = DarkGlassTop,
@@ -79,8 +79,8 @@ private val DarkSemanticColors = SabSemanticColors(
 
 private val LightSemanticColors = SabSemanticColors(
     isDark = false,
-    accent = ObsidianInk,
-    accentSoft = CharcoalSilver,
+    accent = Color(0xFF2563EB),
+    accentSoft = Color(0xFF7C3AED),
     accentContainer = LightAccentContainer,
     silver = LightSilverText,
     glassTop = LightGlassTop,
@@ -112,11 +112,11 @@ object SabTheme {
 }
 
 private val SabAmoledColorScheme = darkColorScheme(
-    primary = PlatinumWhite,
-    onPrimary = Color(0xFF09090B),
+    primary = ElectricBlue,
+    onPrimary = Color(0xFF07111F),
     primaryContainer = DarkAccentContainer,
     onPrimaryContainer = PlatinumWhite,
-    secondary = MetallicSilver,
+    secondary = ElectricPurple,
     onSecondary = AmoledBlack,
     secondaryContainer = DarkSurfaceElevated,
     onSecondaryContainer = DarkTextPrimary,
@@ -144,11 +144,11 @@ private val SabAmoledColorScheme = darkColorScheme(
 )
 
 private val SabLightColorScheme = lightColorScheme(
-    primary = ObsidianInk,
+    primary = Color(0xFF2563EB),
     onPrimary = Color.White,
     primaryContainer = LightAccentContainer,
     onPrimaryContainer = ObsidianInk,
-    secondary = CharcoalSilver,
+    secondary = Color(0xFF7C3AED),
     onSecondary = Color.White,
     secondaryContainer = LightSurfaceElevated,
     onSecondaryContainer = LightTextPrimary,
