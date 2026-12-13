@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -619,9 +620,9 @@ private fun DashboardKpiCard(
     LiquidGlassCard(
         shape = RoundedCornerShape(24.dp),
         elevated = true,
-        accentBorderColor = iconTint.copy(alpha = 0.62f),
+        accentBorderColor = iconTint.copy(alpha = 0.42f),
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier.animateContentSize(animationSpec = tween(260, easing = FastOutSlowInEasing))
     ) {
         Column(
             modifier = Modifier
