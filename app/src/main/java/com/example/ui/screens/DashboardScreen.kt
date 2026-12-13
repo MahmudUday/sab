@@ -120,12 +120,6 @@ fun DashboardScreen(
                 )
             }
 
-            item(key = "app_update", contentType = "app_update") {
-                AppUpdateCard(
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-
             if (uiState.isLoading) {
                 item(key = "loading_indicator", contentType = "loading") {
                     LinearProgressIndicator(
