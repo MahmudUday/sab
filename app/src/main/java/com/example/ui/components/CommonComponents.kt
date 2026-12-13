@@ -81,7 +81,7 @@ fun BrandHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .liquidGlassSurface(
-                    cornerRadius = 20.dp,
+                    cornerRadius = 24.dp,
                     elevated = true,
                     accentBorder = if (isManagementMode) sabColors.accent else null
                 )
@@ -323,13 +323,15 @@ fun EmployeeRowCard(
 ) {
     val sabColors = SabTheme.colors
     LiquidGlassCard(
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
+        elevated = true,
+        accentBorderColor = sabColors.accent.copy(alpha = 0.28f),
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
             .testTag("employee_card_${employee.employeeId}")
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -338,7 +340,7 @@ fun EmployeeRowCard(
                     fullName = employee.fullName,
                     photoPath = employee.photoPath,
                     remotePhotoUrl = employee.remotePhotoUrl,
-                    size = 48.dp,
+                    size = 54.dp,
                     needsVerification = employee.needsVerification
                 )
 
@@ -349,7 +351,7 @@ fun EmployeeRowCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
                                 .border(
                                     width = 0.75.dp,
@@ -471,6 +473,15 @@ fun EmployeeRowCard(
                     }
                 }
             }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Brush.horizontalGradient(listOf(sabColors.accent.copy(alpha = 0.72f), sabColors.accentSoft.copy(alpha = 0.24f), androidx.compose.ui.graphics.Color.Transparent)))
+            )
 
             if (trailingAction != null) {
                 Spacer(modifier = Modifier.size(10.dp))
