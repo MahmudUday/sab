@@ -108,6 +108,7 @@ import com.example.ui.screens.DirectoryScreen
 import com.example.ui.screens.EmployeeProfileScreen
 import com.example.ui.screens.FormerEmployeesScreen
 import com.example.ui.screens.SectionManagementScreen
+import com.example.ui.screens.SectionBScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.BulkPhotoImportUiState
@@ -124,6 +125,7 @@ const val ROUTE_DIRECTORY = "directory"
 const val ROUTE_SECTIONS = "sections"
 const val ROUTE_FORMER = "former"
 const val ROUTE_ACTIVITY = "activity"
+const val ROUTE_SECTION_MANAGEMENT = "section-management"
 const val ROUTE_SETTINGS = "settings"
 const val ROUTE_PROFILE = "profile/{employeeId}?source={source}"
 
@@ -138,9 +140,9 @@ private data class TopLevelDestination(
 )
 
 private val topLevelDestinations = listOf(
+    TopLevelDestination(ROUTE_DASHBOARD, "Dashboard", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
+    TopLevelDestination(ROUTE_SECTIONS, "Section B", Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts),
     TopLevelDestination(ROUTE_DIRECTORY, "Search", Icons.Filled.Search, Icons.Outlined.Search),
-    TopLevelDestination(ROUTE_DASHBOARD, "Overview", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
-    TopLevelDestination(ROUTE_SECTIONS, "Sections", Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts),
     TopLevelDestination(ROUTE_ACTIVITY, "Activity", Icons.Filled.History, Icons.Outlined.History),
     TopLevelDestination(ROUTE_FORMER, "Former", Icons.Filled.History, Icons.Outlined.History),
     TopLevelDestination(ROUTE_SETTINGS, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
@@ -444,7 +446,7 @@ fun SabAppRoot(
                 Box(modifier = Modifier.weight(1f)) {
                     NavHost(
                         navController = navController,
-                        startDestination = ROUTE_DIRECTORY,
+                        startDestination = ROUTE_DASHBOARD,
                         enterTransition = {
                             val fromIdx = tabIndexOf(initialState.destination.route)
                             val toIdx = tabIndexOf(targetState.destination.route)
@@ -556,6 +558,20 @@ fun SabAppRoot(
                         }
 
                         composable(ROUTE_SECTIONS) {
+                            SectionBScreen(
+                                uiState = uiState,
+                                onTitleTap = viewModel::onAppTitleTapped,
+                                onSelectDepartment = { department ->
+                                    viewModel.clearAllFilters()
+                                    viewModel.setDepartmentFilter(department)
+                                    navigateTopLevel(ROUTE_DIRECTORY)
+                                },
+                                onOpenSearch = { navigateTopLevel(ROUTE_DIRECTORY) },
+                                onOpenLeadership = { navigateTopLevel(ROUTE_SECTION_MANAGEMENT) }
+                            )
+                        }
+
+                        composable(ROUTE_SECTION_MANAGEMENT) {
                             SectionManagementScreen(
                                 uiState = uiState,
                                 onTitleTap = viewModel::onAppTitleTapped,
