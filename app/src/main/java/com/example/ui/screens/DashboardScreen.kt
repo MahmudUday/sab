@@ -185,6 +185,29 @@ fun DashboardScreen(
                 }
             }
 
+            item(key = "workforce_overview_title", contentType = "section_intro") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        "WORKFORCE OVERVIEW",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = sabColors.accent
+                    )
+                    Text(
+                        "At a glance",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        "Live snapshot of your employee directory",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             // 2x2 Liquid Glass KPI Summary Grid
             item(key = "kpi_grid", contentType = "kpi") {
                 Column(
