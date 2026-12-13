@@ -87,23 +87,8 @@ jobs:
               -Dorg.gradle.workers.max=2 \
               --no-daemon
           else
-            echo "::warning::Permanent release keystore secrets not set; generating temporary CI upload key for Release APK build."
-            keytool -genkeypair -v \
-              -keystore my-upload-key.jks \
-              -storepass ci_release_pass \
-              -alias upload \
-              -keypass ci_release_pass \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Electroplating SAB,O=SAB,C=BD"
-            KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks" \
-              STORE_PASSWORD="ci_release_pass" \
-              KEY_PASSWORD="ci_release_pass" \
-              ./gradlew :app:assembleRelease \
-              -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
-              -Dorg.gradle.workers.max=2 \
-              --no-daemon
+            echo "::error::Permanent release keystore secrets are missing. Refusing to create an APK signed with a temporary key."
+            exit 1
           fi
           rm -f .env my-upload-key.jks
 
