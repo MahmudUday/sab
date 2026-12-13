@@ -21,7 +21,7 @@ import com.example.data.model.StatusHistoryEntity
         PendingEmployeeSyncEntity::class,
         SectionProfileEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(EmployeeConverters::class)
