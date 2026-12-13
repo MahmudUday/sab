@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Department
@@ -68,11 +70,32 @@ fun SectionBScreen(
             }
             item {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Text("Choose a Department", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-                    Text("Open a category to view its employees and complete staff profiles.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("YOUR WORKFORCE", style = MaterialTheme.typography.labelSmall,
+                        color = SabTheme.colors.accent)
+                    Text("Departments", style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground)
+                    Text("Explore teams, staff records and department activity.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "${Department.entries.size} Departments",
+                            "${uiState.allEmployees.size} Employees"
+                        ).forEach { label ->
+                            Box(
+                                modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .border(0.7.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text(label, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
                 }
             }
             items(Department.entries.size) { index ->
@@ -88,7 +111,16 @@ fun SectionBScreen(
                     }
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 17.dp),
+                        modifier = Modifier.fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        SabTheme.colors.accent.copy(alpha = 0.07f),
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.02f)
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
@@ -106,9 +138,17 @@ fun SectionBScreen(
                             Text(department.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text("$active active  •  ${employees.size} total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(employees.size.toString().padStart(2, '0'), style = MaterialTheme.typography.titleLarge, color = SabTheme.colors.accent)
-                            Text("VIEW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(employees.size.toString().padStart(2, '0'),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = SabTheme.colors.accent)
+                            Text("EMPLOYEES", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Box(
+                                modifier = Modifier.size(width = 42.dp, height = 3.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(SabTheme.colors.accent.copy(alpha = 0.5f))
+                            )
                         }
                     }
                 }
