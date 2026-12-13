@@ -373,88 +373,84 @@ private fun EmployeeProfilePageContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    EmployeeAvatar(
-                        fullName = employee.fullName,
-                        photoPath = employee.photoPath,
-                        remotePhotoUrl = employee.remotePhotoUrl,
-                        size = 94.dp,
-                        needsVerification = employee.needsVerification
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Text(
-                            text = "ID ${employee.employeeId}",
-                            style = SabNumericBadgeStyle,
-                            color = sabColors.silver,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        EmployeeAvatar(
+                            fullName = employee.fullName,
+                            photoPath = employee.photoPath,
+                            remotePhotoUrl = employee.remotePhotoUrl,
+                            size = 104.dp,
+                            needsVerification = employee.needsVerification
                         )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Text(
+                                    text = "EMPLOYEE ID  \${employee.employeeId}",
+                                    style = SabNumericBadgeStyle,
+                                    color = sabColors.silver,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                            Text(
+                                text = employee.fullName,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = employee.designation.ifBlank { "Designation not specified" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = Department.normalizeForDisplay(employee.department),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = sabColors.silver
+                            )
+                            StatusBadge(status = employee.status)
+                        }
                     }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = employee.fullName,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    Spacer(modifier = Modifier.height(3.dp))
-
-                    Text(
-                        text = employee.designation,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    StatusBadge(status = employee.status)
-
                     if (isSyncFailed || isSyncPending) {
-                        Spacer(modifier = Modifier.height(8.dp))
                         val badgeTint = if (isSyncFailed) sabColors.statusTerminated else sabColors.verificationAmber
                         val badgeText = if (isSyncFailed) "CLOUD SYNC FAILED — WILL RETRY" else "CLOUD SYNC PENDING"
-                        Surface(
-                            color = badgeTint.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
+                        Surface(color = badgeTint.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
                             Text(
                                 text = badgeText,
                                 style = SabNumericBadgeStyle,
                                 color = badgeTint,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)
                             )
                         }
                     }
-
                     if (isManagementMode && employee.photoSyncStatus != PhotoSyncStatus.NONE) {
-                        Spacer(modifier = Modifier.height(8.dp))
                         val (syncLabel, syncTint) = when (employee.photoSyncStatus) {
                             PhotoSyncStatus.SYNCED -> "PHOTO SYNCED TO CLOUD" to sabColors.silver
                             PhotoSyncStatus.PENDING_UPLOAD -> "PHOTO PENDING CLOUD SYNC" to sabColors.verificationAmber
                             PhotoSyncStatus.FAILED -> "PHOTO SYNC RETRY QUEUED" to sabColors.statusTerminated
                             PhotoSyncStatus.NONE -> "" to sabColors.silver
                         }
-                        Surface(
-                            color = syncTint.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
+                        Surface(color = syncTint.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
                             Text(
                                 text = syncLabel,
                                 style = SabNumericBadgeStyle,
                                 color = syncTint,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)
                             )
                         }
                     }
