@@ -598,7 +598,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         contactInfo: String,
         remarks: String,
         pendingPhotoUri: Uri?,
-        removeExistingPhoto: Boolean
+        removeExistingPhoto: Boolean,
+        customFieldsJson: String = existing.customFieldsJson
     ) {
         viewModelScope.launch {
             if (!requireAdminAuthorized()) return@launch
@@ -1006,7 +1007,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         contactNumber: String,
         remarks: String,
         needsVerification: Boolean,
-        pendingPhotoUri: Uri?
+        pendingPhotoUri: Uri?,
+        customFieldsJson: String = "{}"
     ) {
         viewModelScope.launch {
             if (!requireAdminAuthorized()) return@launch
@@ -1018,6 +1020,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 department = normalizedDepartment,
                 teamName = teamName.trim(),
                 reportingPersonName = reportingPersonName.trim(),
+                customFieldsJson = customFieldsJson,
                 photoPath = null,
                 joiningDate = joiningDate.trim(),
                 contactNumber = contactNumber.trim(),
@@ -1082,6 +1085,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                     department = normalizedDepartment,
                     teamName = teamName.trim(),
                     reportingPersonName = reportingPersonName.trim(),
+                    customFieldsJson = customFieldsJson,
                     joiningDate = joiningDate.trim(),
                     contactNumber = contactNumber.trim(),
                     remarks = remarks.trim(),
