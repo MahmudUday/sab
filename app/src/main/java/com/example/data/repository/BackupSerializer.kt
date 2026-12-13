@@ -250,6 +250,8 @@ object BackupSerializer {
             if (id.isBlank() || name.isBlank()) return@forEachIndexed
 
             val department = InitialEmployeeSeed.normalizeSpaces(col("department", 3))
+            val teamName = InitialEmployeeSeed.normalizeSpaces(col("team", 4))
+            val reportingPersonName = InitialEmployeeSeed.normalizeSpaces(col("reporting", 5))
             val statusStr = col("status", 4)
             val rawJoiningDate = InitialEmployeeSeed.normalizeSpaces(col("joining", 5))
             val joiningDate = if (Regex("^\\d{2}-\\d{2}-\\d{4}$").matches(rawJoiningDate)) {
@@ -274,6 +276,8 @@ object BackupSerializer {
                     fullName = name,
                     designation = designation.ifBlank { "Staff" },
                     department = department,
+                    teamName = teamName,
+                    reportingPersonName = reportingPersonName,
                     photoPath = null,
                     joiningDate = joiningDate,
                     contactNumber = contact,
@@ -298,6 +302,8 @@ object BackupSerializer {
                 h.contains("full name") || h == "name" -> map["name"] = index
                 h.contains("designation") || h.contains("role") || h.contains("title") -> map["designation"] = index
                 h.contains("department") || h == "dept" -> map["department"] = index
+                h == "team" || h.contains("team / line") -> map["team"] = index
+                h.contains("reporting person") || h.contains("supervisor") -> map["reporting"] = index
                 h.contains("status") -> map["status"] = index
                 h.contains("joining") || h.contains("join date") -> map["joining"] = index
                 h.contains("contact") || h.contains("phone") || h.contains("mobile") -> map["contact"] = index
