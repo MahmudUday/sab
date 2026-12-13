@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -240,17 +242,6 @@ fun DashboardScreen(
                         )
                     }
                 }
-            }
-
-            // Cloud Sync & Photo Coverage Status Card
-            item(key = "cloud_sync_status_card", contentType = "cloud_sync") {
-                CloudStatusCard(
-                    uiState = uiState,
-                    onOpenCloudSync = onOpenCloudSync,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                )
             }
 
             // Quick Actions Row
@@ -620,14 +611,28 @@ private fun DashboardKpiCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val animatedCount by animateIntAsState(
+        targetValue = count,
+        animationSpec = tween(durationMillis = 520),
+        label = "dashboard_kpi_count"
+    )
     LiquidGlassCard(
         shape = MaterialTheme.shapes.large,
         elevated = true,
-        accentBorderColor = iconTint.copy(alpha = 0.25f),
+        accentBorderColor = iconTint.copy(alpha = 0.48f),
         onClick = onClick,
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(15.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                        colors = listOf(iconTint.copy(alpha = 0.13f), Color.Transparent)
+                    )
+                )
+                .padding(15.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -653,7 +658,7 @@ private fun DashboardKpiCard(
                     )
                 }
                 Text(
-                    text = count.toString(),
+                    text = animatedCount.toString(),
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontFeatureSettings = "tnum"
                     ),
