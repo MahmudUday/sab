@@ -141,9 +141,9 @@ private data class TopLevelDestination(
 
 private val topLevelDestinations = listOf(
     TopLevelDestination(ROUTE_DASHBOARD, "Dashboard", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
-    TopLevelDestination(ROUTE_SECTIONS, "Section B", Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts),
-    TopLevelDestination(ROUTE_DIRECTORY, "Search", Icons.Filled.Search, Icons.Outlined.Search),
-    TopLevelDestination(ROUTE_ACTIVITY, "Activity", Icons.Filled.History, Icons.Outlined.History),
+    TopLevelDestination(ROUTE_SECTIONS, "Departments", Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts),
+    TopLevelDestination(ROUTE_DIRECTORY, "People", Icons.Filled.Search, Icons.Outlined.Search),
+    TopLevelDestination(ROUTE_ACTIVITY, "Insights", Icons.Filled.History, Icons.Outlined.History),
     TopLevelDestination(ROUTE_FORMER, "Former", Icons.Filled.History, Icons.Outlined.History),
     TopLevelDestination(ROUTE_SETTINGS, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
 )
@@ -886,10 +886,10 @@ private fun SabLiquidGlassBottomDock(
             .fillMaxWidth()
             .widthIn(max = 560.dp)
             .liquidGlassSurface(
-                cornerRadius = 26.dp,
+                cornerRadius = 30.dp,
                 elevated = true
             )
-            .padding(horizontal = 6.dp, vertical = 5.dp),
+            .padding(horizontal = 7.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -921,7 +921,7 @@ private fun SabLiquidGlassBottomDock(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 52.dp)
+                    .defaultMinSize(minHeight = 56.dp)
                     .clip(itemShape)
                     .background(pillColor)
                     .then(
