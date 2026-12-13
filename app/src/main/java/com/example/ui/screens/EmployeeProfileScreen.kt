@@ -81,6 +81,7 @@ import com.example.ui.components.liquidGlassSurface
 import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
 
 @Composable
 fun EmployeeProfileScreen(
@@ -616,6 +617,19 @@ private fun EmployeeProfilePageContent(
                         label = "Remarks",
                         value = employee.remarks.ifBlank { "No remarks" }
                     )
+                    runCatching {
+                        val custom = JSONObject(employee.customFieldsJson)
+                        custom.keys().asSequence().toList().sortedBy { it.lowercase() }.forEach { key ->
+                            val value = custom.optString(key).trim()
+                            if (value.isNotBlank()) {
+                                ProfileDetailRow(
+                                    icon = Icons.Outlined.Badge,
+                                    label = key,
+                                    value = value
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
