@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS public.employees (
     full_name TEXT NOT NULL,
     designation TEXT NOT NULL DEFAULT 'Staff',
     department TEXT NOT NULL DEFAULT 'Electroplating',
+    team_name TEXT NOT NULL DEFAULT '',
+    reporting_person_name TEXT NOT NULL DEFAULT '',
     contact_number TEXT NOT NULL DEFAULT '',
     joining_date TEXT NOT NULL DEFAULT '',
     remarks TEXT NOT NULL DEFAULT '',
@@ -29,6 +31,8 @@ CREATE TABLE IF NOT EXISTS public.employees (
 -- Ensure columns exist if an older table was created manually
 ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS designation TEXT NOT NULL DEFAULT 'Staff';
 ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS department TEXT NOT NULL DEFAULT 'Electroplating';
+ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS team_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS reporting_person_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS contact_number TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS joining_date TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS remarks TEXT NOT NULL DEFAULT '';
