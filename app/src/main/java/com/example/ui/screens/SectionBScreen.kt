@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -73,7 +76,9 @@ fun SectionBScreen(
                 val employees = counts[department].orEmpty()
                 val active = employees.count { it.status == EmploymentStatus.ACTIVE }
                 LiquidGlassCard(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    elevated = true,
+                    accentBorderColor = SabTheme.colors.accent.copy(alpha = 0.20f),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable {
                         onSelectDepartment(department.displayName)
                     }
@@ -83,12 +88,24 @@ fun SectionBScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Icon(Icons.Outlined.Apartment, contentDescription = null, tint = SabTheme.colors.accent, modifier = Modifier.size(25.dp))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(department.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Text("$active active • ${employees.size} total employees", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(17.dp))
+                                .background(SabTheme.colors.accentContainer.copy(alpha = 0.72f))
+                                .border(0.8.dp, SabTheme.colors.accent.copy(alpha = 0.28f), RoundedCornerShape(17.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Outlined.Apartment, contentDescription = null, tint = SabTheme.colors.accent, modifier = Modifier.size(27.dp))
                         }
-                        Text("View  ›", style = MaterialTheme.typography.labelLarge, color = SabTheme.colors.accent)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(department.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("$active active  •  ${employees.size} total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(employees.size.toString().padStart(2, '0'), style = MaterialTheme.typography.titleLarge, color = SabTheme.colors.accent)
+                            Text("VIEW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
