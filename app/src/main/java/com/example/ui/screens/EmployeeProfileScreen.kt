@@ -385,7 +385,14 @@ private fun EmployeeProfilePageContent(
                             shape = RoundedCornerShape(30.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .liquidGlassSurface(
+                                    cornerRadius = 32.dp,
+                                    elevated = true,
+                                    accentBorder = sabColors.accent
+                                )
+                                .padding(4.dp)
                         ) {
                             EmployeeAvatar(
                                 fullName = employee.fullName,
