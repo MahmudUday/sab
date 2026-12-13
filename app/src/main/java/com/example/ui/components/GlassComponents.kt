@@ -65,9 +65,16 @@ fun LiquidGlassBackdrop(
                     center = Offset(size.width * 0.14f, size.height * 0.80f),
                     radius = size.maxDimension * 0.42f
                 )
+                // A restrained teal accent adds depth without blur, layers, or per-frame animation.
+                val accentOrb = Brush.radialGradient(
+                    colors = listOf(Color(0x2034D399), Color.Transparent),
+                    center = Offset(size.width * 0.92f, size.height * 0.58f),
+                    radius = size.maxDimension * 0.30f
+                )
                 onDrawBehind {
                     drawRect(brush = topOrb)
                     drawRect(brush = bottomOrb)
+                    drawRect(brush = accentOrb)
                 }
             },
         content = content
