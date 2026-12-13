@@ -361,6 +361,16 @@ private fun EmployeeProfilePageContent(
 ) {
     val sabColors = SabTheme.colors
     val context = LocalContext.current
+    val customInfoFields = remember(employee.customFieldsJson) {
+        runCatching {
+            val custom = JSONObject(employee.customFieldsJson)
+            custom.keys().asSequence()
+                .map { it to custom.optString(it).trim() }
+                .filter { it.first.isNotBlank() && it.second.isNotBlank() }
+                .sortedBy { it.first.lowercase() }
+                .toList()
+        }.getOrDefault(emptyList())
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -617,18 +627,12 @@ private fun EmployeeProfilePageContent(
                         label = "Remarks",
                         value = employee.remarks.ifBlank { "No remarks" }
                     )
-                    runCatching {
-                        val custom = JSONObject(employee.customFieldsJson)
-                        custom.keys().asSequence().toList().sortedBy { it.lowercase() }.forEach { key ->
-                            val value = custom.optString(key).trim()
-                            if (value.isNotBlank()) {
-                                ProfileDetailRow(
-                                    icon = Icons.Outlined.Badge,
-                                    label = key,
-                                    value = value
-                                )
-                            }
-                        }
+                    customInfoFields.forEach { (label, value) ->
+                        ProfileDetailRow(
+                            icon = Icons.Outlined.Badge,
+                            label = label,
+                            value = value
+                        )
                     }
                 }
             }
