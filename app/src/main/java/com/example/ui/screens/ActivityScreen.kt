@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -88,7 +89,6 @@ fun ActivityScreen(
                     EmployeeRowCard(
                         employee = employee,
                         onClick = { onEmployeeClick(employee.employeeId) },
-                        onQuickEditClick = { onEmployeeClick(employee.employeeId) },
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -126,7 +126,7 @@ private fun ActivityHistoryRow(
         else SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(entry.changedAt))
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+        modifier = Modifier.fillMaxWidth().clickable { onEmployeeClick(entry.employeeId) }.padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
