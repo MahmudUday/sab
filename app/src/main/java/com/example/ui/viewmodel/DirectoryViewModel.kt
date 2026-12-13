@@ -97,6 +97,7 @@ data class DirectoryUiState(
     val filteredEmployees: List<EmployeeEntity> = emptyList(),
     val formerEmployees: List<EmployeeEntity> = emptyList(),
     val recentlyAddedEmployees: List<EmployeeEntity> = emptyList(),
+    val recentlyViewedEmployees: List<EmployeeEntity> = emptyList(),
     val recentStatusChanges: List<StatusHistoryEntity> = emptyList(),
     val verificationFlaggedEmployees: List<EmployeeEntity> = emptyList(),
     val sectionProfiles: List<SectionProfileEntity> = SectionSlot.defaultEmptyProfiles(),
@@ -191,6 +192,11 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         context = application,
         employeeDao = database.employeeDao(),
         settingsStore = settingsStore
+    )
+
+    private val recentViewedPrefs = application.getSharedPreferences("sab_recent_views", Context.MODE_PRIVATE)
+    private val _recentViewedIds = MutableStateFlow(
+        recentViewedPrefs.getString("employee_ids", "").orEmpty().split("|").filter { it.isNotBlank() }
     )
 
     private val _searchQuery = MutableStateFlow("")
@@ -337,8 +343,9 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         filterFlow,
         settingsStore.preferencesFlow,
         syncStatusFlow,
-        sectionAndHistoryFlow
-    ) { employees, filters, prefs, syncSnap, (sections, recentHistory) ->
+        sectionAndHistoryFlow,
+        _recentViewedIds
+    ) { employees, filters, prefs, syncSnap, (sections, recentHistory), recentViewedIds ->
         buildUiState(
             employees = employees,
             query = filters.query,
@@ -349,7 +356,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             prefs = prefs,
             syncSnapshot = syncSnap,
             sectionProfiles = sections,
-            recentStatusChanges = recentHistory
+            recentStatusChanges = recentHistory,
+            recentViewedIds = recentViewedIds
         )
     }
         .flowOn(Dispatchers.Default)
@@ -546,6 +554,14 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun recordEmployeeViewed(employeeId: String) {
+        val normalized = employeeId.trim()
+        if (normalized.isBlank()) return
+        val updated = (listOf(normalized) + _recentViewedIds.value.filterNot { it == normalized }).take(8)
+        _recentViewedIds.value = updated
+        recentViewedPrefs.edit().putString("employee_ids", updated.joinToString("|")).apply()
+    }
+
     fun observeEmployee(employeeId: String): StateFlow<EmployeeEntity?> {
         return employeeFlowCache.getOrPut(employeeId) {
             repository.observeEmployee(employeeId)
@@ -633,7 +649,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         prefs: AppPreferences,
         syncSnapshot: SyncStatusSnapshot,
         sectionProfiles: List<SectionProfileEntity>,
-        recentStatusChanges: List<StatusHistoryEntity>
+        recentStatusChanges: List<StatusHistoryEntity>,
+        recentViewedIds: List<String>
     ): DirectoryUiState {
         val pendingSyncs = syncSnapshot.pendingPhotos
         val filtered = SearchMatcher.filterAndSort(
@@ -735,6 +752,7 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
             filteredEmployees = filtered,
             formerEmployees = former,
             recentlyAddedEmployees = recent,
+            recentlyViewedEmployees = recentViewedIds.mapNotNull { id -> employees.firstOrNull { it.employeeId == id } },
             recentStatusChanges = recentStatusChanges,
             verificationFlaggedEmployees = flagged,
             sectionProfiles = resolvedSections,
