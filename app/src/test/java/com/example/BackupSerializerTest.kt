@@ -23,6 +23,8 @@ class BackupSerializerTest {
                 fullName = "S. Nair",
                 designation = "Polisher, Senior",
                 department = "Finishing",
+                teamName = "Polishing",
+                reportingPersonName = "Line Supervisor",
                 joiningDate = "2023-06-01",
                 contactNumber = "+91 9876543210",
                 remarks = "Note with \"quotes\" and, comma",
@@ -41,6 +43,8 @@ class BackupSerializerTest {
         assertEquals("S. Nair", parsed[0].fullName)
         assertEquals("Polisher, Senior", parsed[0].designation)
         assertEquals("Finishing", parsed[0].department)
+        assertEquals("Polishing", parsed[0].teamName)
+        assertEquals("Line Supervisor", parsed[0].reportingPersonName)
         assertEquals("2023-06-01", parsed[0].joiningDate)
         assertEquals("+91 9876543210", parsed[0].contactNumber)
         assertEquals("Note with \"quotes\" and, comma", parsed[0].remarks)
