@@ -642,6 +642,36 @@ private fun CloudStatusCard(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    Triple("Employee Queue", uiState.pendingEmployeeSyncCount, sabColors.accent),
+                    Triple("Photo Queue", uiState.pendingPhotoSyncCount, sabColors.silver),
+                    Triple("Failed", uiState.failedEmployeeSyncCount + uiState.failedPhotoSyncCount, sabColors.statusTerminated)
+                ).forEach { (label, count, tint) ->
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.65.dp, tint.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(count.toString(), style = MaterialTheme.typography.titleMedium,
+                                color = tint, fontWeight = FontWeight.Bold)
+                            Text(label, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+
             if (uiState.cloudSyncStatus == CloudSyncStatus.FAILED && !uiState.lastSyncErrorMessage.isNullOrBlank()) {
                 Text(
                     text = uiState.lastSyncErrorMessage,
