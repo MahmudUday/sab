@@ -349,6 +349,99 @@ fun DashboardScreen(
                     }
                 }
             } else if (uiState.totalCount > 0) {
+                if (uiState.recentlyViewedEmployees.isNotEmpty()) {
+                    item(key = "recently_viewed", contentType = "recent") {
+                        LiquidGlassCard(
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.History, contentDescription = null, tint = sabColors.accent)
+                                    Text("Recently Viewed", style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 8.dp))
+                                    Spacer(Modifier.weight(1f))
+                                    Text("LAST 8", style = SabNumericBadgeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                uiState.recentlyViewedEmployees.take(5).forEach { employee ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                            .clickable { onEmployeeClick(employee.employeeId) }
+                                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(employee.fullName, style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${employee.employeeId} • ${employee.designation.ifBlank { "Staff" }}",
+                                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Icon(Icons.Outlined.Badge, contentDescription = "Open profile", tint = sabColors.silver,
+                                            modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.isManagementMode) {
+                    val qualityIssues = uiState.allEmployees.mapNotNull { employee ->
+                        val missing = buildList {
+                            if (employee.contactNumber.isBlank()) add("Phone missing")
+                            if (employee.designation.isBlank()) add("Designation missing")
+                            if (employee.department.isBlank()) add("Department missing")
+                        }
+                        if (missing.isEmpty()) null else employee to missing.joinToString(" • ")
+                    }
+                    if (qualityIssues.isNotEmpty()) {
+                        item(key = "data_quality", contentType = "quality") {
+                            LiquidGlassCard(
+                                shape = MaterialTheme.shapes.large,
+                                accentBorderColor = sabColors.verificationAmber.copy(alpha = 0.42f),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = sabColors.verificationAmber)
+                                        Text("Data Quality Check", style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 8.dp))
+                                        Spacer(Modifier.weight(1f))
+                                        Text("${qualityIssues.size} NEED REVIEW", style = SabNumericBadgeStyle,
+                                            color = sabColors.verificationAmber)
+                                    }
+                                    qualityIssues.take(5).forEach { (employee, reason) ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                                .clickable { onEmployeeClick(employee.employeeId) }
+                                                .padding(vertical = 7.dp, horizontal = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(employee.fullName, style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(reason, style = MaterialTheme.typography.bodySmall, color = sabColors.verificationAmber,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            Text(employee.employeeId, style = SabNumericBadgeStyle,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    if (qualityIssues.size > 5) {
+                                        Text("+${qualityIssues.size - 5} more records need review",
+                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Department Breakdown
                 if (uiState.departmentStats.isNotEmpty()) {
                     item(key = "department_header", contentType = "section_header") {
