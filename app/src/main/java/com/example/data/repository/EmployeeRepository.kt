@@ -188,7 +188,6 @@ class EmployeeRepository(
     private suspend fun migrateSectionLeadershipToManagement() {
         val profiles = employeeDao.getSectionProfilesOnce()
         val employees = employeeDao.getAllEmployeesOnce()
-        val existingNames = employees.map { it.fullName.trim().lowercase(Locale.ROOT) }.toSet()
         profiles.sortedBy { it.displayOrder }.forEachIndexed { index, profile ->
             val name = profile.fullName.trim()
             if (name.isBlank()) return@forEachIndexed
@@ -198,14 +197,59 @@ class EmployeeRepository(
                 "supervisor" -> "MGT-003"
                 else -> "MGT-${(index + 1).toString().padStart(3, '0')}"
             }
-            if (employeeDao.countByEmployeeId(stableId) > 0 ||
-                name.lowercase(Locale.ROOT) in existingNames
-            ) return@forEachIndexed
+            val existingByName = employees.firstOrNull {
+                it.fullName.trim().equals(name, ignoreCase = true)
+            }
+            val existingById = employeeDao.getEmployeeById(stableId)
+            if (existingById != null && !existingById.fullName.trim().equals(name, ignoreCase = true)) {
+                return@forEachIndexed
+            }
 
             val now = maxOf(System.currentTimeMillis(), profile.updatedAt)
             val localPhoto = profile.photoPath?.takeIf { File(it).exists() }
             val remotePhoto = profile.remotePhotoUrl?.takeIf { it.isNotBlank() }
             val photoHash = profile.photoHash?.takeIf { it.isNotBlank() }
+            val target = existingByName ?: existingById
+            if (target != null) {
+                val needsPhotoUpload = target.remotePhotoUrl.isNullOrBlank() &&
+                    remotePhoto.isNullOrBlank() && target.photoPath.isNullOrBlank() &&
+                    localPhoto != null && photoHash != null
+                val updated = target.copy(
+                    department = Department.MANAGEMENT.displayName,
+                    designation = profile.designation.ifBlank { target.designation },
+                    teamName = profile.department.ifBlank { target.teamName },
+                    contactNumber = profile.contactInfo.ifBlank { target.contactNumber },
+                    remarks = profile.remarks.ifBlank { target.remarks },
+                    photoPath = target.photoPath?.takeIf { File(it).exists() } ?: localPhoto,
+                    photoHash = target.photoHash ?: photoHash,
+                    remotePhotoUrl = target.remotePhotoUrl ?: remotePhoto,
+                    photoSyncStatus = when {
+                        target.remotePhotoUrl != null || remotePhoto != null -> PhotoSyncStatus.SYNCED
+                        needsPhotoUpload -> PhotoSyncStatus.PENDING_UPLOAD
+                        else -> target.photoSyncStatus
+                    },
+                    photoUpdatedAt = maxOf(target.photoUpdatedAt, profile.photoUpdatedAt),
+                    updatedAt = now
+                )
+                employeeDao.updateEmployee(updated)
+                employeeDao.upsertPendingEmployeeSync(
+                    PendingEmployeeSyncEntity(employeeId = updated.employeeId, action = EmployeeSyncAction.UPSERT, enqueuedAt = now)
+                )
+                if (needsPhotoUpload) {
+                    employeeDao.upsertPendingPhotoSync(
+                        PendingPhotoSyncEntity(
+                            employeeId = updated.employeeId,
+                            localFilePath = localPhoto!!.absolutePath,
+                            photoHash = photoHash!!,
+                            storageObjectPath = SupabaseConfig.buildObjectPath(updated.employeeId, photoHash),
+                            action = PhotoSyncAction.UPLOAD,
+                            enqueuedAt = now
+                        )
+                    )
+                }
+                return@forEachIndexed
+            }
+
             val needsUpload = localPhoto != null && remotePhoto == null && photoHash != null
             val employee = EmployeeEntity(
                 employeeId = stableId,
@@ -213,9 +257,7 @@ class EmployeeRepository(
                 designation = profile.designation.ifBlank { "Management" },
                 department = Department.MANAGEMENT.displayName,
                 teamName = profile.department,
-                reportingPersonName = "",
                 photoPath = localPhoto,
-                joiningDate = "",
                 contactNumber = profile.contactInfo,
                 remarks = profile.remarks,
                 status = EmploymentStatus.ACTIVE,
