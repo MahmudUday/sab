@@ -38,6 +38,32 @@ object SearchMatcher {
         return normalized.split(whitespaceRegex).filter { it.isNotEmpty() }
     }
 
+    private fun fuzzyWordMatch(field: String, token: String): Boolean {
+        if (field.contains(token)) return true
+        if (token.length < 4) return false
+        val maxDistance = if (token.length >= 7) 2 else 1
+        return field.split(whitespaceRegex).any { word ->
+            if (kotlin.math.abs(word.length - token.length) > maxDistance) return@any false
+            var previous = IntArray(token.length + 1) { it }
+            for (i in word.indices) {
+                val current = IntArray(token.length + 1)
+                current[0] = i + 1
+                var rowMin = current[0]
+                for (j in token.indices) {
+                    current[j + 1] = minOf(
+                        current[j] + 1,
+                        previous[j + 1] + 1,
+                        previous[j] + if (word[i] == token[j]) 0 else 1
+                    )
+                    rowMin = minOf(rowMin, current[j + 1])
+                }
+                if (rowMin > maxDistance) return@any false
+                previous = current
+            }
+            previous[token.length] <= maxDistance
+        }
+    }
+
     fun matchesEmployee(employee: EmployeeEntity, queryTokens: List<String>): Boolean {
         if (queryTokens.isEmpty()) return true
 
@@ -54,12 +80,12 @@ object SearchMatcher {
             val asciiToken = banglaDigitsToAscii(token)
             idNorm.contains(token) ||
                 (asciiToken != token && idNorm.contains(asciiToken)) ||
-                nameNorm.contains(token) ||
-                desigNorm.contains(token) ||
-                deptRawNorm.contains(token) ||
-                deptCanonicalNorm.contains(token) ||
-                teamNorm.contains(token) ||
-                reportingNorm.contains(token) ||
+                fuzzyWordMatch(nameNorm, token) ||
+                fuzzyWordMatch(desigNorm, token) ||
+                fuzzyWordMatch(deptRawNorm, token) ||
+                fuzzyWordMatch(deptCanonicalNorm, token) ||
+                fuzzyWordMatch(teamNorm, token) ||
+                fuzzyWordMatch(reportingNorm, token) ||
                 (phoneNorm.isNotEmpty() && (phoneNorm.contains(token) ||
                     (asciiToken != token && phoneNorm.contains(asciiToken))))
         }
