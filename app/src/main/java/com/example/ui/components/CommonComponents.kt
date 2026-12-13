@@ -336,170 +336,101 @@ fun EmployeeRowCard(
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     val sabColors = SabTheme.colors
+    val shape = RoundedCornerShape(22.dp)
     LiquidGlassCard(
-        shape = MaterialTheme.shapes.large,
+        shape = shape,
         elevated = true,
-        accentBorderColor = sabColors.accent.copy(alpha = 0.28f),
+        accentBorderColor = sabColors.accent.copy(alpha = 0.24f),
         onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("employee_card_${employee.employeeId}")
+        modifier = modifier.fillMaxWidth().testTag("employee_card_${employee.employeeId}")
     ) {
-        Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                EmployeeAvatar(
-                    fullName = employee.fullName,
-                    photoPath = employee.photoPath,
-                    remotePhotoUrl = employee.remotePhotoUrl,
-                    size = 54.dp,
-                    needsVerification = employee.needsVerification
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            sabColors.accent.copy(alpha = 0.075f),
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.01f),
+                            Color(0xFF9666F5).copy(alpha = 0.035f)
+                        )
+                    )
                 )
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
-                                .border(
-                                    width = 0.75.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant,
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-                        ) {
-                            Text(
-                                text = "ID ${employee.employeeId}",
-                                style = SabNumericBadgeStyle,
-                                color = sabColors.silver,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                        if (employee.needsVerification) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(sabColors.verificationAmberContainer)
-                            ) {
-                                Text(
-                                    text = "VERIFY",
-                                    style = SabNumericBadgeStyle,
-                                    color = sabColors.verificationAmber,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        if (isSyncFailed) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(sabColors.statusTerminatedContainer)
-                            ) {
-                                Text(
-                                    text = "SYNC FAILED",
-                                    style = SabNumericBadgeStyle,
-                                    color = sabColors.statusTerminated,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        } else if (isSyncPending) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(sabColors.verificationAmberContainer)
-                            ) {
-                                Text(
-                                    text = "PENDING",
-                                    style = SabNumericBadgeStyle,
-                                    color = sabColors.verificationAmber,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = employee.fullName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-
-                    val canonicalDepartment = remember(employee.department) {
-                        Department.normalizeForDisplay(employee.department)
-                    }
-                    val subtitle = remember(employee.designation, canonicalDepartment) {
-                        listOf(employee.designation, canonicalDepartment)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" • ")
-                            .ifBlank { "No designation" }
-                    }
-
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 1.dp)
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        StatusBadge(status = employee.status)
-                        if (onQuickEditClick == null) {
-                            Icon(
-                                imageVector = Icons.Outlined.ChevronRight,
-                                contentDescription = "View profile",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    if (onQuickEditClick != null) {
-                        IconButton(
-                            onClick = onQuickEditClick,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("quick_edit_employee_${employee.employeeId}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "Edit ${employee.fullName}",
-                                tint = sabColors.silver,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
+                .padding(horizontal = 13.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Brush.horizontalGradient(listOf(sabColors.accent.copy(alpha = 0.72f), sabColors.accentSoft.copy(alpha = 0.24f), androidx.compose.ui.graphics.Color.Transparent)))
+                modifier = Modifier.width(3.dp).height(72.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(sabColors.accent, Color(0xFF9666F5), sabColors.accent.copy(alpha = 0.35f))
+                        )
+                    )
             )
-
-            if (trailingAction != null) {
-                Spacer(modifier = Modifier.size(10.dp))
-                trailingAction()
+            EmployeeAvatar(
+                fullName = employee.fullName,
+                photoPath = employee.photoPath,
+                remotePhotoUrl = employee.remotePhotoUrl,
+                size = 58.dp,
+                needsVerification = employee.needsVerification
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "ID ${employee.employeeId}",
+                        style = SabNumericBadgeStyle,
+                        color = sabColors.accent,
+                        modifier = Modifier.clip(RoundedCornerShape(7.dp))
+                            .background(sabColors.accent.copy(alpha = 0.10f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                    if (employee.needsVerification) {
+                        Text("VERIFY", style = SabNumericBadgeStyle, color = sabColors.verificationAmber)
+                    }
+                    if (isSyncFailed || isSyncPending) {
+                        Text(
+                            if (isSyncFailed) "SYNC FAILED" else "PENDING",
+                            style = SabNumericBadgeStyle,
+                            color = if (isSyncFailed) sabColors.statusTerminated else sabColors.verificationAmber
+                        )
+                    }
+                }
+                Text(
+                    text = employee.fullName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val department = remember(employee.department) { Department.normalizeForDisplay(employee.department) }
+                val subtitle = remember(employee.designation, department) {
+                    listOf(employee.designation, department).filter { it.isNotBlank() }.joinToString(" • ")
+                        .ifBlank { "No designation" }
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                StatusBadge(status = employee.status)
+                if (onQuickEditClick != null) {
+                    IconButton(onClick = onQuickEditClick) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Quick edit",
+                            tint = sabColors.accent, modifier = Modifier.size(18.dp))
+                    }
+                } else {
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = "View profile",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                }
+                trailingAction?.invoke()
             }
         }
     }
