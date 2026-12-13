@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,8 +82,8 @@ fun SectionBScreen(
                 LiquidGlassCard(
                     shape = RoundedCornerShape(24.dp),
                     elevated = true,
-                    accentBorderColor = SabTheme.colors.accent.copy(alpha = 0.20f),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable {
+                    accentBorderColor = SabTheme.colors.accent.copy(alpha = 0.36f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).animateContentSize(tween(280, easing = FastOutSlowInEasing)).clickable {
                         onSelectDepartment(department.displayName)
                     }
                 ) {
@@ -91,7 +94,7 @@ fun SectionBScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(58.dp)
                                 .clip(RoundedCornerShape(17.dp))
                                 .background(SabTheme.colors.accentContainer.copy(alpha = 0.72f))
                                 .border(0.8.dp, SabTheme.colors.accent.copy(alpha = 0.28f), RoundedCornerShape(17.dp)),
