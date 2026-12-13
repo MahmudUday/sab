@@ -43,6 +43,8 @@ object BackupSerializer {
             obj.put("fullName", emp.fullName)
             obj.put("designation", emp.designation)
             obj.put("department", emp.department)
+            obj.put("teamName", emp.teamName)
+            obj.put("reportingPersonName", emp.reportingPersonName)
             val portableName = emp.photoPath?.let { path ->
                 val file = File(path)
                 if (file.exists()) "photos/${file.name}" else null
@@ -143,6 +145,8 @@ object BackupSerializer {
                     fullName = name,
                     designation = designation.ifBlank { "Staff" },
                     department = obj.optString("department", "").trim(),
+                    teamName = obj.optString("teamName", "").trim(),
+                    reportingPersonName = obj.optString("reportingPersonName", "").trim(),
                     photoPath = photoRaw,
                     joiningDate = obj.optString("joiningDate", "").trim(),
                     contactNumber = obj.optString("contactNumber", "").trim(),
@@ -196,13 +200,15 @@ object BackupSerializer {
 
     fun toCsv(employees: List<EmployeeEntity>): String {
         val sb = StringBuilder()
-        sb.appendLine("Employee ID,Full Name,Designation,Department,Status,Joining Date,Contact Number,Remarks,Leaving Date,Departure Remarks,Needs Verification")
+        sb.appendLine("Employee ID,Full Name,Designation,Department,Team,Reporting Person,Status,Joining Date,Contact Number,Remarks,Leaving Date,Departure Remarks,Needs Verification")
         employees.forEach { emp ->
             val row = listOf(
                 emp.employeeId,
                 emp.fullName,
                 emp.designation,
                 emp.department,
+                emp.teamName,
+                emp.reportingPersonName,
                 emp.status.name,
                 emp.joiningDate,
                 emp.contactNumber,
