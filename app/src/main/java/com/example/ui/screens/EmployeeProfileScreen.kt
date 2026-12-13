@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,11 +64,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Size
+import java.io.File
 import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
@@ -364,6 +374,16 @@ private fun EmployeeProfilePageContent(
 ) {
     val sabColors = SabTheme.colors
     val context = LocalContext.current
+    var showPhotoPreview by remember(employee.employeeId) { mutableStateOf(false) }
+    val previewImageModel: Any? = remember(employee.photoPath, employee.remotePhotoUrl) {
+        val localFile = employee.photoPath
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::File)
+            ?.takeIf { it.exists() }
+        localFile ?: employee.remotePhotoUrl
+            ?.trim()
+            ?.takeIf { it.startsWith("https://") }
+    }
     val historyEntries by statusHistory.collectAsState(initial = emptyList())
     val customInfoFields = remember(employee.customFieldsJson) {
         runCatching {
@@ -403,6 +423,7 @@ private fun EmployeeProfilePageContent(
                             modifier = Modifier
                                 .liquidGlassSurface(cornerRadius = 27.dp, elevated = true, accentBorder = sabColors.accent)
                                 .padding(4.dp)
+                                .clickable(enabled = previewImageModel != null) { showPhotoPreview = true }
                         ) {
                             EmployeeAvatar(
                                 fullName = employee.fullName,
@@ -612,7 +633,7 @@ private fun EmployeeProfilePageContent(
                         value = employee.contactNumber.ifBlank { "Not provided" },
                         trailing = if (employee.contactNumber.isNotBlank()) {
                             {
-                                OutlinedButton(
+                                IconButton(
                                     onClick = {
                                         val dialIntent = Intent(
                                             Intent.ACTION_DIAL,
@@ -620,12 +641,14 @@ private fun EmployeeProfilePageContent(
                                         )
                                         runCatching { context.startActivity(dialIntent) }
                                     },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("profile_call_button")
+                                    modifier = Modifier.testTag("profile_call_button")
                                 ) {
-                                    Text("Call")
+                                    Icon(
+                                        imageVector = Icons.Outlined.Call,
+                                        contentDescription = "Call ${employee.fullName}",
+                                        tint = sabColors.accent,
+                                        modifier = Modifier.size(23.dp)
+                                    )
                                 }
                             }
                         } else null
@@ -831,6 +854,70 @@ private fun EmployeeProfilePageContent(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showPhotoPreview && previewImageModel != null) {
+        val previewRequest = remember(previewImageModel) {
+            ImageRequest.Builder(context)
+                .data(previewImageModel)
+                .size(Size.ORIGINAL)
+                .precision(Precision.EXACT)
+                .crossfade(true)
+                .build()
+        }
+        Dialog(
+            onDismissRequest = { showPhotoPreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xF5080A10))
+                    .padding(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            employee.fullName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "HD PHOTO PREVIEW",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = sabColors.accent
+                        )
+                    }
+                    IconButton(onClick = { showPhotoPreview = false }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Close photo preview",
+                            tint = Color.White
+                        )
+                    }
+                }
+                AsyncImage(
+                    model = previewRequest,
+                    contentDescription = "Full resolution photo of ${employee.fullName}",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 10.dp)
+                )
+                Text(
+                    "Tap outside or press back to close",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFB8C1D1),
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)
+                )
             }
         }
     }
