@@ -92,6 +92,8 @@ class SupabaseEmployeeSyncTest {
                 fullName = "Anower Hossain",
                 designation = "Tech Leader",
                 department = "Electroplating",
+                teamName = "Barrel Line A",
+                reportingPersonName = "Mr. Rahman",
                 contactNumber = "01861748157",
                 joiningDate = "2018-05-01",
                 remarks = "Line \"A\" supervisor\nNight shift",
@@ -121,6 +123,8 @@ class SupabaseEmployeeSyncTest {
         val parsed = SupabaseEmployeeMapper.parseEmployeesArray(json)
 
         assertEquals(2, parsed.size)
+        assertEquals("Barrel Line A", parsed[0].teamName)
+        assertEquals("Mr. Rahman", parsed[0].reportingPersonName)
         assertEquals("01861748157", parsed[0].contactNumber)
         assertEquals("Line \"A\" supervisor\nNight shift", parsed[0].remarks)
         assertEquals(EmploymentStatus.RESIGNED, parsed[1].status)
