@@ -424,6 +424,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                 !prefs.hasCompletedInitialCloudPull
             if (performedInitialCloudPull) {
                 runFastFirstInstallSyncPipeline()
+                // Cloud leadership profiles are now local; materialize them in Management.
+                repository.ensureDefaultSectionSlots()
             }
 
             if (!prefs.hasSeededInitialRoster || !prefs.hasVerifiedExcelSyncV2) {
