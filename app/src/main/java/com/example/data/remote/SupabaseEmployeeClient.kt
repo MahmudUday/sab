@@ -563,6 +563,8 @@ object SupabaseEmployeeMapper {
                 append("\"full_name\":${q(r.fullName)},")
                 append("\"designation\":${q(r.designation)},")
                 append("\"department\":${q(r.department)},")
+                append("\"team_name\":${q(r.teamName)},")
+                append("\"reporting_person_name\":${q(r.reportingPersonName)},")
                 append("\"contact_number\":${q(r.contactNumber)},")
                 append("\"joining_date\":${q(r.joiningDate)},")
                 append("\"remarks\":${q(r.remarks)},")
