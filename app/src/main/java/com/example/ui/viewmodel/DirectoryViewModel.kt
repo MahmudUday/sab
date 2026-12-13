@@ -1449,7 +1449,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
                     ExcelWorkbookCodec.buildPreviewFromRaw(
                         raw = raw,
                         fileName = fileName,
-                        existingEmployeeIds = existingIds
+                        existingEmployeeIds = existingIds,
+                        forcedDepartment = ExcelWorkbookCodec.suggestedDepartmentForFileName(fileName)
                     )
                 }
             }
