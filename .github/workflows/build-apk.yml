@@ -51,6 +51,7 @@ jobs:
             --tests "com.example.SupabaseEmployeeSyncTest" \
             --tests "com.example.BackupSerializerTest" \
             --tests "com.example.EmployeeValidatorTest" \
+            --tests "com.example.ExcelWorkbookCodecTest" \
             --tests "com.example.BulkPhotoMatcherTest" \
             --tests "com.example.PhotoSyncLogicTest" \
             --tests "com.example.SearchMatcherTest" \
