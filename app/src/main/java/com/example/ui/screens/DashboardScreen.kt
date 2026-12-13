@@ -75,7 +75,6 @@ import com.example.ui.components.EmployeeRowCard
 import com.example.ui.components.EmptyDirectoryNotice
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.LiquidGlassCard
-import com.example.ui.screens.AppUpdateCard
 import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DepartmentStat
