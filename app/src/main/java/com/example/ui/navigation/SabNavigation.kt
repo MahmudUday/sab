@@ -102,6 +102,7 @@ import com.example.ui.components.OwnerSignInDialog
 import com.example.ui.components.PasteRosterDialog
 import com.example.ui.components.VerifiedRosterSyncDialog
 import com.example.ui.components.liquidGlassSurface
+import com.example.ui.screens.ActivityScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DirectoryScreen
 import com.example.ui.screens.EmployeeProfileScreen
@@ -122,6 +123,7 @@ const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_DIRECTORY = "directory"
 const val ROUTE_SECTIONS = "sections"
 const val ROUTE_FORMER = "former"
+const val ROUTE_ACTIVITY = "activity"
 const val ROUTE_SETTINGS = "settings"
 const val ROUTE_PROFILE = "profile/{employeeId}?source={source}"
 
@@ -139,6 +141,7 @@ private val topLevelDestinations = listOf(
     TopLevelDestination(ROUTE_DIRECTORY, "Search", Icons.Filled.Search, Icons.Outlined.Search),
     TopLevelDestination(ROUTE_DASHBOARD, "Overview", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
     TopLevelDestination(ROUTE_SECTIONS, "Sections", Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts),
+    TopLevelDestination(ROUTE_ACTIVITY, "Activity", Icons.Filled.History, Icons.Outlined.History),
     TopLevelDestination(ROUTE_FORMER, "Former", Icons.Filled.History, Icons.Outlined.History),
     TopLevelDestination(ROUTE_SETTINGS, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
 )
@@ -309,7 +312,11 @@ fun SabAppRoot(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val isTopLevelRoute = topLevelDestinations.any { dest ->
+    val visibleTopLevelDestinations = remember(uiState.isOwnerSignedIn && uiState.isManagementMode) {
+        if (uiState.isOwnerSignedIn && uiState.isManagementMode) topLevelDestinations
+        else topLevelDestinations.filterNot { it.route == ROUTE_ACTIVITY }
+    }
+    val isTopLevelRoute = visibleTopLevelDestinations.any { dest ->
         currentDestination?.hierarchy?.any { it.route == dest.route } == true
     }
 
@@ -368,7 +375,7 @@ fun SabAppRoot(
                         contentAlignment = Alignment.Center
                     ) {
                         SabLiquidGlassBottomDock(
-                            destinations = topLevelDestinations,
+                            destinations = visibleTopLevelDestinations,
                             currentDestination = currentDestination,
                             onNavigate = ::navigateTopLevel
                         )
@@ -394,7 +401,7 @@ fun SabAppRoot(
                                 .fillMaxHeight()
                                 .background(railBrush)
                         ) {
-                            topLevelDestinations.forEach { dest ->
+                            visibleTopLevelDestinations.forEach { dest ->
                                 val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
                                 NavigationRailItem(
                                     selected = selected,
@@ -533,6 +540,19 @@ fun SabAppRoot(
                                 },
                                 onAddEmployeeClick = ::openAddDialog
                             )
+                        }
+
+                        composable(ROUTE_ACTIVITY) {
+                            if (uiState.isOwnerSignedIn && uiState.isManagementMode) {
+                                ActivityScreen(
+                                    uiState = uiState,
+                                    onEmployeeClick = { empId ->
+                                        navController.navigate(buildProfileRoute(empId, "all"))
+                                    }
+                                )
+                            } else {
+                                LaunchedEffect(Unit) { navigateTopLevel(ROUTE_DASHBOARD) }
+                            }
                         }
 
                         composable(ROUTE_SECTIONS) {
