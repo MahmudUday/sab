@@ -105,10 +105,6 @@ fun DashboardScreen(
     val employeesByDepartment = remember(uiState.allEmployees) {
         uiState.allEmployees.groupBy { it.department.ifBlank { "Other" } }
     }
-    val employeeLookup = remember(uiState.allEmployees) {
-        uiState.allEmployees.associateBy { it.employeeId }
-    }
-
     LiquidGlassBackdrop(
         modifier = modifier.fillMaxSize()
     ) {
@@ -490,66 +486,7 @@ fun DashboardScreen(
                     }
                 }
 
-                // Real Status Activity Feed
-                if (uiState.recentStatusChanges.isNotEmpty()) {
-                    item(key = "activity_header", contentType = "section_header") {
-                        SectionHeader(
-                            title = "Recent Activity",
-                            trailing = "LATEST ${uiState.recentStatusChanges.size}",
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                    }
 
-                    item(key = "activity_card", contentType = "activity_feed") {
-                        LiquidGlassCard(
-                            shape = MaterialTheme.shapes.large,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                                uiState.recentStatusChanges.forEachIndexed { index, entry ->
-                                    val emp = employeeLookup[entry.employeeId]
-                                    RecentActivityRow(
-                                        entry = entry,
-                                        employeeName = emp?.fullName,
-                                        onClick = { onEmployeeClick(entry.employeeId) }
-                                    )
-                                    if (index < uiState.recentStatusChanges.lastIndex) {
-                                        HorizontalDivider(
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                            modifier = Modifier.padding(horizontal = 14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Recently Added / Updated Records
-                item(key = "recent_header", contentType = "section_header") {
-                    SectionHeader(
-                        title = "Recently Added",
-                        trailing = "LATEST ${uiState.recentlyAddedEmployees.size}",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                    )
-                }
-
-                items(
-                    items = uiState.recentlyAddedEmployees,
-                    key = { "recent_${it.employeeId}" },
-                    contentType = { "employee_card" }
-                ) { employee ->
-                    EmployeeRowCard(
-                        employee = employee,
-                        onClick = { onEmployeeClick(employee.employeeId) },
-                        onQuickEditClick = if (uiState.isManagementMode) {
-                            { onQuickEditEmployee(employee) }
-                        } else null,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
             }
         }
     }
