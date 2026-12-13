@@ -2,5 +2,4 @@
 <full-backup-content>
     <include domain="database" path="sab_electroplaters_directory.db" />
     <include domain="file" path="employee_photos/" />
-    <include domain="file" path="datastore/" />
 </full-backup-content>
