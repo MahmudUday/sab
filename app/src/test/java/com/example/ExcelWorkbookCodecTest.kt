@@ -19,7 +19,7 @@ class ExcelWorkbookCodecTest {
             inputStream = ByteArrayInputStream(xlsxBytes),
             fileName = "sab_employee_template.xlsx"
         )
-        assertEquals(ExcelWorkbookCodec.TEMPLATE_HEADERS, raw.headers.take(6))
+        assertEquals(ExcelWorkbookCodec.TEMPLATE_HEADERS, raw.headers.take(8))
         assertEquals(2, raw.rows.size)
 
         val preview = ExcelWorkbookCodec.buildPreviewFromRaw(
@@ -37,7 +37,11 @@ class ExcelWorkbookCodecTest {
         assertEquals(2, entities.size)
         assertEquals("5201", entities[0].employeeId)
         assertEquals("Electroplaters", entities[0].department)
+        assertEquals("Barrel Line A", entities[0].teamName)
+        assertEquals("Mr. Rahman", entities[0].reportingPersonName)
         assertEquals("QC", entities[1].department)
+        assertEquals("QC Lab", entities[1].teamName)
+        assertEquals("Ms. Jahan", entities[1].reportingPersonName)
     }
 
     @Test
