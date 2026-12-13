@@ -18,12 +18,14 @@ val DarkGlassElevatedBottom = Color(0xE00E0E12)
 val DarkGlassBorderHighlight = Color(0x48FFFFFF) // Specular white/silver top-left edge
 val DarkGlassBorderEdge = Color(0x1CFFFFFF)      // Hairline silver bottom-right rim
 val DarkGlassSheen = Color(0x32FFFFFF)           // Subtle top reflection sheen
-val DarkAmbientPrimaryOrb = Color(0x12FFFFFF)    // Ultra-subtle platinum mist
-val DarkAmbientSecondaryOrb = Color(0x0B9CA3AF)  // Restrained graphite mist
+val DarkAmbientPrimaryOrb = Color(0x253B82F6)    // Electric blue ambient glow
+val DarkAmbientSecondaryOrb = Color(0x1F8B5CF6)  // Violet ambient glow
 
 val PlatinumWhite = Color(0xFFF5F5F7)
 val MetallicSilver = Color(0xFFD4D4D8)
-val DarkAccentContainer = Color(0xFF232329)
+val DarkAccentContainer = Color(0xFF10264A)
+val ElectricBlue = Color(0xFF60A5FA)
+val ElectricPurple = Color(0xFFA78BFA)
 
 val DarkSilverText = Color(0xFFD4D4D8)
 val DarkTextPrimary = Color(0xFFF5F5F7)
@@ -60,7 +62,7 @@ val LightAmbientSecondaryOrb = Color(0x1071717A)
 
 val ObsidianInk = Color(0xFF111114)
 val CharcoalSilver = Color(0xFF3F3F46)
-val LightAccentContainer = Color(0xFFE4E4E7)
+val LightAccentContainer = Color(0xFFE4EEFF)
 
 val LightSilverText = Color(0xFF3F3F46)
 val LightTextPrimary = Color(0xFF09090B)
