@@ -9,6 +9,8 @@ data class EmployeeEntity(
     val fullName: String,
     val designation: String,
     val department: String = "",
+    val teamName: String = "",
+    val reportingPersonName: String = "",
     val photoPath: String? = null,
     val joiningDate: String = "",
     val contactNumber: String = "",
