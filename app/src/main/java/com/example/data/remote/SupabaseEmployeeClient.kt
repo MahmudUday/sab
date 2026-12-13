@@ -15,6 +15,8 @@ data class SupabaseEmployeeRecord(
     val fullName: String,
     val designation: String,
     val department: String = "Electroplating",
+    val teamName: String = "",
+    val reportingPersonName: String = "",
     val contactNumber: String = "",
     val joiningDate: String = "",
     val remarks: String = "",
@@ -46,6 +48,8 @@ data class SupabaseEmployeeRecord(
             fullName = fullName,
             designation = designation,
             department = department,
+            teamName = teamName,
+            reportingPersonName = reportingPersonName,
             photoPath = localPhotoPathToKeep,
             joiningDate = joiningDate,
             contactNumber = contactNumber,
@@ -75,6 +79,8 @@ data class SupabaseEmployeeRecord(
                 fullName = entity.fullName.trim(),
                 designation = entity.designation.trim(),
                 department = entity.department.trim().ifBlank { "Electroplating" },
+                teamName = entity.teamName.trim(),
+                reportingPersonName = entity.reportingPersonName.trim(),
                 contactNumber = entity.contactNumber.trim(),
                 joiningDate = entity.joiningDate.trim(),
                 remarks = entity.remarks.trim(),
@@ -259,6 +265,8 @@ object SupabaseSchemaSql {
             full_name TEXT NOT NULL,
             designation TEXT NOT NULL DEFAULT 'Staff',
             department TEXT NOT NULL DEFAULT 'Electroplating',
+            team_name TEXT NOT NULL DEFAULT '',
+            reporting_person_name TEXT NOT NULL DEFAULT '',
             contact_number TEXT NOT NULL DEFAULT '',
             joining_date TEXT NOT NULL DEFAULT '',
             remarks TEXT NOT NULL DEFAULT '',
@@ -276,6 +284,8 @@ object SupabaseSchemaSql {
 
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS designation TEXT NOT NULL DEFAULT 'Staff';
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS department TEXT NOT NULL DEFAULT 'Electroplating';
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS team_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS reporting_person_name TEXT NOT NULL DEFAULT '';
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS contact_number TEXT NOT NULL DEFAULT '';
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS joining_date TEXT NOT NULL DEFAULT '';
         ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS remarks TEXT NOT NULL DEFAULT '';
@@ -592,6 +602,8 @@ object SupabaseEmployeeMapper {
             fullName = name,
             designation = str(obj, "designation").ifBlank { "Staff" },
             department = str(obj, "department").ifBlank { "Electroplaters" },
+            teamName = str(obj, "team_name").trim(),
+            reportingPersonName = str(obj, "reporting_person_name").trim(),
             contactNumber = str(obj, "contact_number").trim(),
             joiningDate = str(obj, "joining_date").trim(),
             remarks = str(obj, "remarks").trim(),
