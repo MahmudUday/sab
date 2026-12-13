@@ -46,10 +46,10 @@ class ExcelWorkbookCodecTest {
 
     @Test
     fun suppliedRosterFileNamesForceCanonicalDepartmentsAndKeepSourceDesignations() {
-        assertEquals(Department.QC, ExcelWorkbookCodec.suggestedDepartmentForFileName("QC.xlsx"))
+        assertEquals(Department.QC, ExcelWorkbookCodec.suggestedDepartmentForFileName("QC.csv"))
         assertEquals(
             Department.RECEIVER_DELIVERY,
-            ExcelWorkbookCodec.suggestedDepartmentForFileName("Receiver& Delivery.xlsx")
+            ExcelWorkbookCodec.suggestedDepartmentForFileName("Receiver& Delivery.csv")
         )
 
         val qcCsv = """
@@ -59,11 +59,11 @@ class ExcelWorkbookCodecTest {
         """.trimIndent()
         val qcRaw = ExcelWorkbookCodec.parseExcelInputStream(
             ByteArrayInputStream(qcCsv.toByteArray(Charsets.UTF_8)),
-            "QC.xlsx"
+            "QC.csv"
         )
         val qcPreview = ExcelWorkbookCodec.buildPreviewFromRaw(
             raw = qcRaw,
-            fileName = "QC.xlsx",
+            fileName = "QC.csv",
             existingEmployeeIds = emptySet()
         )
         assertEquals(2, qcPreview.validCount)
@@ -82,11 +82,11 @@ class ExcelWorkbookCodecTest {
         """.trimIndent()
         val receiverRaw = ExcelWorkbookCodec.parseExcelInputStream(
             ByteArrayInputStream(receiverCsv.toByteArray(Charsets.UTF_8)),
-            "Receiver& Delivery.xlsx"
+            "Receiver& Delivery.csv"
         )
         val receiverPreview = ExcelWorkbookCodec.buildPreviewFromRaw(
             raw = receiverRaw,
-            fileName = "Receiver& Delivery.xlsx",
+            fileName = "Receiver& Delivery.csv",
             existingEmployeeIds = emptySet()
         )
         assertEquals(3, receiverPreview.validCount)
