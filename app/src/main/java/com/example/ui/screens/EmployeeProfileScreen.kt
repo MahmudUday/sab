@@ -39,7 +39,6 @@ import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.HideImage
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -72,7 +71,6 @@ import com.example.data.model.Department
 import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.data.model.PhotoSyncStatus
-import com.example.data.model.StatusHistoryEntity
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.DepartureStatusDialog
 import com.example.ui.components.EmployeeAvatar
@@ -83,9 +81,6 @@ import com.example.ui.components.liquidGlassSurface
 import com.example.ui.theme.SabNumericBadgeStyle
 import com.example.ui.theme.SabTheme
 import kotlinx.coroutines.flow.StateFlow
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun EmployeeProfileScreen(
@@ -283,13 +278,8 @@ fun EmployeeProfileScreen(
                     .testTag("employee_profile_pager")
             ) { pageIndex ->
                 val pageEmployee = effectiveList[pageIndex]
-                val statusHistory by remember(pageEmployee.employeeId) {
-                    statusHistoryProvider(pageEmployee.employeeId)
-                }.collectAsStateWithLifecycle()
-
                 EmployeeProfilePageContent(
                     employee = pageEmployee,
-                    statusHistory = statusHistory,
                     isManagementMode = isManagementMode,
                     isSyncPending = pageEmployee.employeeId in syncPendingEmployeeIds,
                     isSyncFailed = pageEmployee.employeeId in syncFailedEmployeeIds,
@@ -358,7 +348,6 @@ fun EmployeeProfileScreen(
 @Composable
 private fun EmployeeProfilePageContent(
     employee: EmployeeEntity,
-    statusHistory: List<StatusHistoryEntity>,
     isManagementMode: Boolean,
     isSyncPending: Boolean,
     isSyncFailed: Boolean,
@@ -660,15 +649,6 @@ private fun EmployeeProfilePageContent(
             }
         }
 
-        if (statusHistory.isNotEmpty()) {
-            item(key = "status_history") {
-                StatusHistoryCard(
-                    history = statusHistory,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
         if (isManagementMode) {
             item(key = "management") {
                 LiquidGlassCard(
@@ -805,94 +785,3 @@ private fun ProfileDetailRow(
     }
 }
 
-@Composable
-private fun StatusHistoryCard(
-    history: List<StatusHistoryEntity>,
-    modifier: Modifier = Modifier
-) {
-    val sabColors = SabTheme.colors
-    val formattedEntries = remember(history) {
-        val fmt = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-        history.map { entry ->
-            entry to fmt.format(Date(entry.changedAt))
-        }
-    }
-
-    LiquidGlassCard(
-        shape = MaterialTheme.shapes.large,
-        modifier = modifier.testTag("profile_status_history_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.History,
-                    contentDescription = "Status History",
-                    tint = sabColors.silver,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "Status History",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-
-            formattedEntries.forEachIndexed { index, (entry, formattedTime) ->
-                val transitionLabel = if (entry.previousStatus == null) {
-                    "Registered as ${entry.newStatus.label}"
-                } else {
-                    "${entry.previousStatus.label} -> ${entry.newStatus.label}"
-                }
-                val badgeTint = when (entry.newStatus) {
-                    EmploymentStatus.ACTIVE -> sabColors.statusActive
-                    EmploymentStatus.RESIGNED -> sabColors.statusResigned
-                    EmploymentStatus.TERMINATED -> sabColors.statusTerminated
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = transitionLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = badgeTint
-                        )
-                        Text(
-                            text = formattedTime,
-                            style = SabNumericBadgeStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (entry.effectiveDate.isNotBlank()) {
-                        Text(
-                            text = "Effective: ${entry.effectiveDate}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (entry.remarks.isNotBlank()) {
-                        Text(
-                            text = entry.remarks,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                if (index < formattedEntries.lastIndex) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                }
-            }
-        }
-    }
-}
