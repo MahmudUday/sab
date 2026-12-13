@@ -53,6 +53,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -281,6 +282,7 @@ fun EmployeeProfileScreen(
                 val pageEmployee = effectiveList[pageIndex]
                 EmployeeProfilePageContent(
                     employee = pageEmployee,
+                    statusHistory = statusHistoryProvider(pageEmployee.employeeId),
                     isManagementMode = isManagementMode,
                     isSyncPending = pageEmployee.employeeId in syncPendingEmployeeIds,
                     isSyncFailed = pageEmployee.employeeId in syncFailedEmployeeIds,
@@ -349,6 +351,7 @@ fun EmployeeProfileScreen(
 @Composable
 private fun EmployeeProfilePageContent(
     employee: EmployeeEntity,
+    statusHistory: StateFlow<List<StatusHistoryEntity>>,
     isManagementMode: Boolean,
     isSyncPending: Boolean,
     isSyncFailed: Boolean,
@@ -361,6 +364,7 @@ private fun EmployeeProfilePageContent(
 ) {
     val sabColors = SabTheme.colors
     val context = LocalContext.current
+    val historyEntries by statusHistory.collectAsState(initial = emptyList())
     val customInfoFields = remember(employee.customFieldsJson) {
         runCatching {
             val custom = JSONObject(employee.customFieldsJson)
@@ -632,6 +636,60 @@ private fun EmployeeProfilePageContent(
                             icon = Icons.Outlined.Badge,
                             label = label,
                             value = value
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "employment_timeline") {
+            LiquidGlassCard(
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Employment Timeline",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                    if (employee.joiningDate.isNotBlank()) {
+                        Text(
+                            text = "Joined • ${employee.joiningDate}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SabTheme.colors.statusActive
+                        )
+                    }
+                    historyEntries.sortedByDescending { it.changedAt }.forEach { entry ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "${entry.previousStatus?.label ?: "Record created"} → ${entry.newStatus.label}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = entry.effectiveDate.ifBlank { "Date not recorded" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (entry.remarks.isNotBlank()) {
+                                Text(
+                                    text = entry.remarks,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    if (employee.joiningDate.isBlank() && historyEntries.isEmpty()) {
+                        Text(
+                            text = "No employment history has been recorded yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
