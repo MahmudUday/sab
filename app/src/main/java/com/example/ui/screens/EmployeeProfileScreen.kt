@@ -569,6 +569,20 @@ private fun EmployeeProfilePageContent(
                         label = "Department",
                         value = Department.normalizeForDisplay(employee.department)
                     )
+                    if (employee.teamName.isNotBlank()) {
+                        ProfileDetailRow(
+                            icon = Icons.Outlined.Groups,
+                            label = "Team / Line",
+                            value = employee.teamName
+                        )
+                    }
+                    if (employee.reportingPersonName.isNotBlank()) {
+                        ProfileDetailRow(
+                            icon = Icons.Outlined.ManageAccounts,
+                            label = "Reporting Person",
+                            value = employee.reportingPersonName
+                        )
+                    }
                     ProfileDetailRow(
                         icon = Icons.Outlined.Event,
                         label = "Joining Date",
