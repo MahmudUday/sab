@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +61,7 @@ import com.example.data.model.EmployeeEntity
 import com.example.data.model.EmploymentStatus
 import com.example.ui.theme.SabTheme
 import com.example.ui.viewmodel.DirectoryViewModel.ImportPreview
+import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -98,7 +100,8 @@ fun EmployeeFormDialog(
         departureRemarks: String?,
         needsVerification: Boolean,
         pendingPhotoUri: Uri?,
-        removeExistingPhoto: Boolean
+        removeExistingPhoto: Boolean,
+        customFieldsJson: String
     ) -> Unit
 ) {
     val sabColors = SabTheme.colors
@@ -116,6 +119,15 @@ fun EmployeeFormDialog(
     var joiningDate by remember(initialEmployee) { mutableStateOf(initialEmployee?.joiningDate.orEmpty()) }
     var contactNumber by remember(initialEmployee) { mutableStateOf(initialEmployee?.contactNumber.orEmpty()) }
     var remarks by remember(initialEmployee) { mutableStateOf(initialEmployee?.remarks.orEmpty()) }
+    val customFields = remember(initialEmployee) {
+        mutableStateListOf<Pair<String, String>>().apply {
+            runCatching {
+                val json = JSONObject(initialEmployee?.customFieldsJson ?: "{}")
+                json.keys().forEach { key -> add(key to json.optString(key)) }
+            }
+        }
+    }
+    var newFieldLabel by remember(initialEmployee) { mutableStateOf("") }
     var status by remember(initialEmployee) { mutableStateOf(initialEmployee?.status ?: EmploymentStatus.ACTIVE) }
     var leavingDate by remember(initialEmployee) { mutableStateOf(initialEmployee?.leavingDate.orEmpty()) }
     var departureRemarks by remember(initialEmployee) { mutableStateOf(initialEmployee?.departureRemarks.orEmpty()) }
@@ -386,6 +398,35 @@ fun EmployeeFormDialog(
                         .testTag("form_contact_input")
                 )
 
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Custom Information", style = MaterialTheme.typography.titleSmall)
+                        Text("Add any field you need, such as Blood Group, Emergency Contact, NID or Skills.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        customFields.forEachIndexed { index, pair ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(value = pair.first, onValueChange = { value -> customFields[index] = value to pair.second }, label = { Text("Field name") }, singleLine = true, modifier = Modifier.weight(1f), colors = fieldColors, shape = RoundedCornerShape(10.dp))
+                                OutlinedTextField(value = pair.second, onValueChange = { value -> customFields[index] = pair.first to value }, label = { Text("Value") }, singleLine = true, modifier = Modifier.weight(1f), colors = fieldColors, shape = RoundedCornerShape(10.dp))
+                                TextButton(onClick = { customFields.removeAt(index) }) { Text("Remove") }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = newFieldLabel, onValueChange = { newFieldLabel = it }, label = { Text("New field name") }, placeholder = { Text("e.g. Blood Group") }, singleLine = true, modifier = Modifier.weight(1f), colors = fieldColors, shape = RoundedCornerShape(10.dp))
+                            Button(onClick = {
+                                val label = newFieldLabel.trim()
+                                if (label.isNotBlank() && customFields.none { it.first.equals(label, true) }) {
+                                    customFields.add(label to "")
+                                    newFieldLabel = ""
+                                }
+                            }, enabled = newFieldLabel.isNotBlank()) { Text("Add") }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = remarks,
                     onValueChange = { remarks = it },
@@ -519,7 +560,8 @@ fun EmployeeFormDialog(
                         departureRemarks.takeIf { status != EmploymentStatus.ACTIVE },
                         needsVerification,
                         pendingPhotoUri,
-                        removeExistingPhoto
+                        removeExistingPhoto,
+                        JSONObject().apply { customFields.filter { it.first.isNotBlank() }.forEach { put(it.first.trim(), it.second.trim()) } }.toString()
                     )
                 },
                 shape = RoundedCornerShape(12.dp),
