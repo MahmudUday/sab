@@ -16,6 +16,8 @@ class SearchMatcherTest {
         designation: String = "Operator",
         department: String = "Electroplating",
         contactNumber: String = "",
+        teamName: String = "",
+        reportingPersonName: String = "",
         status: EmploymentStatus = EmploymentStatus.ACTIVE
     ) = EmployeeEntity(
         employeeId = id,
@@ -23,6 +25,8 @@ class SearchMatcherTest {
         designation = designation,
         department = department,
         contactNumber = contactNumber,
+        teamName = teamName,
+        reportingPersonName = reportingPersonName,
         status = status
     )
 
@@ -75,6 +79,16 @@ class SearchMatcherTest {
 
         val byBanglaPhone = SearchMatcher.filterAndSort(employees, "০১৮৯৯", null, null)
         assertEquals(listOf("1418"), byBanglaPhone.map { it.employeeId })
+    }
+
+    @Test
+    fun searchesByTeamAndReportingPerson() {
+        val employees = listOf(
+            employee("501", "Karim Mia", teamName = "Barrel Line A", reportingPersonName = "Mr. Rahman"),
+            employee("502", "Nusrat Jahan", teamName = "QC Lab", reportingPersonName = "Ms. Jahan")
+        )
+        assertEquals(listOf("501"), SearchMatcher.filterAndSort(employees, "barrel", null, null).map { it.employeeId })
+        assertEquals(listOf("501"), SearchMatcher.filterAndSort(employees, "rahman", null, null).map { it.employeeId })
     }
 
     @Test
