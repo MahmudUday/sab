@@ -88,6 +88,8 @@ fun EmployeeFormDialog(
         fullName: String,
         designation: String,
         department: String,
+        teamName: String,
+        reportingPersonName: String,
         joiningDate: String,
         contactNumber: String,
         remarks: String,
@@ -109,6 +111,8 @@ fun EmployeeFormDialog(
     }
     var departmentMenuExpanded by remember { mutableStateOf(false) }
     val department = selectedDepartment.displayName
+    var teamName by remember(initialEmployee) { mutableStateOf(initialEmployee?.teamName.orEmpty()) }
+    var reportingPersonName by remember(initialEmployee) { mutableStateOf(initialEmployee?.reportingPersonName.orEmpty()) }
     var joiningDate by remember(initialEmployee) { mutableStateOf(initialEmployee?.joiningDate.orEmpty()) }
     var contactNumber by remember(initialEmployee) { mutableStateOf(initialEmployee?.contactNumber.orEmpty()) }
     var remarks by remember(initialEmployee) { mutableStateOf(initialEmployee?.remarks.orEmpty()) }
@@ -326,6 +330,28 @@ fun EmployeeFormDialog(
                         }
                     }
                 }
+
+                OutlinedTextField(
+                    value = teamName,
+                    onValueChange = { teamName = it },
+                    label = { Text("Team / Line (Optional)") },
+                    placeholder = { Text("e.g. Barrel Line A, Acid Line") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("form_team_input")
+                )
+
+                OutlinedTextField(
+                    value = reportingPersonName,
+                    onValueChange = { reportingPersonName = it },
+                    label = { Text("Reporting Person (Optional)") },
+                    placeholder = { Text("Supervisor / Team Leader name") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("form_reporting_person_input")
+                )
 
                 OutlinedTextField(
                     value = joiningDate,
