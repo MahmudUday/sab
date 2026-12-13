@@ -35,6 +35,8 @@ data class ExcelImportRowDraft(
     val designation: String,
     val joiningDate: String,
     val departmentInput: String,
+    val teamName: String = "",
+    val reportingPersonName: String = "",
     val resolvedDepartment: Department? = null,
     val status: ExcelImportRowStatus = ExcelImportRowStatus.VALID,
     val issues: List<String> = emptyList()
@@ -83,7 +85,9 @@ object ExcelWorkbookCodec {
         "Phone Number",
         "Designation",
         "Joining Date",
-        "Department"
+        "Department",
+        "Team / Line",
+        "Reporting Person"
     )
 
     private val BUILTIN_DATE_FORMAT_IDS = setOf(14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47)
@@ -91,8 +95,8 @@ object ExcelWorkbookCodec {
     fun generateSampleTemplateXlsxBytes(): ByteArray {
         val sampleRows = listOf(
             TEMPLATE_HEADERS,
-            listOf("5201", "Karim Mia", "01712345678", "Operator", "2026-03-15", Department.ELECTROPLATERS.displayName),
-            listOf("5202", "Nusrat Jahan", "01812345679", "QC Inspector", "2026-03-18", Department.QC.displayName)
+            listOf("5201", "Karim Mia", "01712345678", "Operator", "2026-03-15", Department.ELECTROPLATERS.displayName, "Barrel Line A", "Mr. Rahman"),
+            listOf("5202", "Nusrat Jahan", "01812345679", "QC Inspector", "2026-03-18", Department.QC.displayName, "QC Lab", "Ms. Jahan")
         )
 
         val baos = ByteArrayOutputStream(8192)
@@ -224,6 +228,8 @@ object ExcelWorkbookCodec {
         val desigCol = columnMap.desigCol ?: 3
         val joinCol = columnMap.joinCol ?: 4
         val deptCol = columnMap.deptCol ?: 5
+        val teamCol = columnMap.teamCol
+        val reportingCol = columnMap.reportingCol
 
         val drafts = raw.rows.mapIndexedNotNull { idx, rowMap ->
             val rawId = rowMap[idCol].orEmpty().trim()
@@ -232,8 +238,10 @@ object ExcelWorkbookCodec {
             val rawDesig = rowMap[desigCol].orEmpty().trim()
             val rawJoin = rowMap[joinCol].orEmpty().trim()
             val rawDept = rowMap[deptCol].orEmpty().trim()
+            val rawTeam = teamCol?.let { rowMap[it].orEmpty().trim() }.orEmpty()
+            val rawReporting = reportingCol?.let { rowMap[it].orEmpty().trim() }.orEmpty()
 
-            if (rawId.isEmpty() && rawName.isEmpty() && rawPhone.isEmpty() && rawDesig.isEmpty() && rawJoin.isEmpty() && rawDept.isEmpty()) {
+            if (rawId.isEmpty() && rawName.isEmpty() && rawPhone.isEmpty() && rawDesig.isEmpty() && rawJoin.isEmpty() && rawDept.isEmpty() && rawTeam.isEmpty() && rawReporting.isEmpty()) {
                 return@mapIndexedNotNull null
             }
 
@@ -244,7 +252,9 @@ object ExcelWorkbookCodec {
                 phoneNumber = rawPhone,
                 designation = rawDesig,
                 joiningDate = normalizeDateInput(rawJoin),
-                departmentInput = rawDept
+                departmentInput = rawDept,
+                teamName = rawTeam,
+                reportingPersonName = rawReporting
             )
         }
 
@@ -366,6 +376,8 @@ object ExcelWorkbookCodec {
                     fullName = row.fullName.trim(),
                     designation = row.designation.trim(),
                     department = deptName,
+                    teamName = row.teamName.trim(),
+                    reportingPersonName = row.reportingPersonName.trim(),
                     joiningDate = row.joiningDate.trim(),
                     contactNumber = row.phoneNumber.trim(),
                     remarks = "Imported from Excel",
@@ -385,7 +397,9 @@ object ExcelWorkbookCodec {
         val phoneCol: Int?,
         val desigCol: Int?,
         val joinCol: Int?,
-        val deptCol: Int?
+        val deptCol: Int?,
+        val teamCol: Int?,
+        val reportingCol: Int?
     )
 
     private fun mapHeaderColumns(headers: List<String>): ColumnMapping {
@@ -395,6 +409,8 @@ object ExcelWorkbookCodec {
         var desigCol: Int? = null
         var joinCol: Int? = null
         var deptCol: Int? = null
+        var teamCol: Int? = null
+        var reportingCol: Int? = null
 
         headers.forEachIndexed { idx, rawHeader ->
             val norm = rawHeader.trim().lowercase(Locale.ROOT)
@@ -414,9 +430,13 @@ object ExcelWorkbookCodec {
                     joinCol = idx
                 deptCol == null && (norm == "department" || norm == "dept" || norm == "section") ->
                     deptCol = idx
+                teamCol == null && (norm == "team" || norm == "team / line" || norm == "line") ->
+                    teamCol = idx
+                reportingCol == null && (norm == "reporting person" || norm == "supervisor" || norm == "team leader") ->
+                    reportingCol = idx
             }
         }
-        return ColumnMapping(idCol, nameCol, phoneCol, desigCol, joinCol, deptCol)
+        return ColumnMapping(idCol, nameCol, phoneCol, desigCol, joinCol, deptCol, teamCol, reportingCol)
     }
 
     // ---- Date & Number Formatting Helpers ----
