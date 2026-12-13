@@ -24,5 +24,6 @@ data class EmployeeEntity(
     val photoHash: String? = null,
     val remotePhotoUrl: String? = null,
     val photoSyncStatus: PhotoSyncStatus = PhotoSyncStatus.NONE,
-    val photoUpdatedAt: Long = 0L
+    val photoUpdatedAt: Long = 0L,
+    val customFieldsJson: String = "{}"
 )
