@@ -1051,6 +1051,8 @@ class DirectoryViewModel(application: Application) : AndroidViewModel(applicatio
         fullName: String,
         designation: String,
         department: String,
+        teamName: String,
+        reportingPersonName: String,
         joiningDate: String,
         contactNumber: String,
         remarks: String,
