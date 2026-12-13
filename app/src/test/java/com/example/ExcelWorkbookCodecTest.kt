@@ -70,6 +70,9 @@ class ExcelWorkbookCodecTest {
         assertTrue(qcPreview.rows.all { it.resolvedDepartment == Department.QC })
         assertEquals("Junior Operator", qcPreview.rows[0].designation)
         assertEquals("Helper", qcPreview.rows[1].designation)
+        assertEquals("01674314688", qcPreview.rows[0].phoneNumber)
+        assertEquals("01824127211", qcPreview.rows[1].phoneNumber)
+        assertEquals("2022-08-14", qcPreview.rows[0].joiningDate)
 
         val receiverCsv = """
             ID,Name,Designation,DEPARTMENT,JOINING,Mobile Number
@@ -91,6 +94,8 @@ class ExcelWorkbookCodecTest {
         assertEquals("Supervisor", receiverPreview.rows[0].designation)
         assertEquals("Helper", receiverPreview.rows[1].designation)
         assertEquals("Scanner", receiverPreview.rows[2].designation)
+        assertEquals("01717274423", receiverPreview.rows[0].phoneNumber)
+        assertEquals("2026-09-02", receiverPreview.rows[2].joiningDate)
     }
 
     @Test
