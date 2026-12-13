@@ -239,7 +239,7 @@ class EmployeeRepository(
                     employeeDao.upsertPendingPhotoSync(
                         PendingPhotoSyncEntity(
                             employeeId = updated.employeeId,
-                            localFilePath = localPhoto!!.absolutePath,
+                            localFilePath = localPhoto!!,
                             photoHash = photoHash!!,
                             storageObjectPath = SupabaseConfig.buildObjectPath(updated.employeeId, photoHash),
                             action = PhotoSyncAction.UPLOAD,
@@ -275,7 +275,7 @@ class EmployeeRepository(
             )
             val pendingPhoto = if (needsUpload) PendingPhotoSyncEntity(
                 employeeId = stableId,
-                localFilePath = localPhoto!!.absolutePath,
+                localFilePath = localPhoto!!,
                 photoHash = photoHash!!,
                 storageObjectPath = SupabaseConfig.buildObjectPath(stableId, photoHash),
                 action = PhotoSyncAction.UPLOAD,
