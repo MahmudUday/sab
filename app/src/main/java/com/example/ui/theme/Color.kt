@@ -11,15 +11,15 @@ val DarkSurfaceHighest = Color(0xFF22222A)
 val DarkOutlineIndustrial = Color(0xFF34343D)
 val DarkOutlineSubtle = Color(0xFF202028)
 
-val DarkGlassTop = Color(0xE6141418)
-val DarkGlassBottom = Color(0xD909090C)
-val DarkGlassElevatedTop = Color(0xF01C1C22)
-val DarkGlassElevatedBottom = Color(0xE00E0E12)
-val DarkGlassBorderHighlight = Color(0x48FFFFFF) // Specular white/silver top-left edge
+val DarkGlassTop = Color(0xC814141B)
+val DarkGlassBottom = Color(0xAA09090F)
+val DarkGlassElevatedTop = Color(0xDA1C1C28)
+val DarkGlassElevatedBottom = Color(0xC20E0E18)
+val DarkGlassBorderHighlight = Color(0x58FFFFFF) // Specular white/silver top-left edge
 val DarkGlassBorderEdge = Color(0x1CFFFFFF)      // Hairline silver bottom-right rim
 val DarkGlassSheen = Color(0x32FFFFFF)           // Subtle top reflection sheen
-val DarkAmbientPrimaryOrb = Color(0x253B82F6)    // Electric blue ambient glow
-val DarkAmbientSecondaryOrb = Color(0x1F8B5CF6)  // Violet ambient glow
+val DarkAmbientPrimaryOrb = Color(0x383B82F6)    // Electric blue ambient glow
+val DarkAmbientSecondaryOrb = Color(0x308B5CF6)  // Violet ambient glow
 
 val PlatinumWhite = Color(0xFFF5F5F7)
 val MetallicSilver = Color(0xFFD4D4D8)
