@@ -78,6 +78,7 @@ import com.example.BuildConfig
 import com.example.data.model.CloudSyncStatus
 import com.example.data.remote.RealtimeConnectionState
 import com.example.ui.components.BrandHeader
+import com.example.ui.screens.AppUpdateCard
 import com.example.ui.components.ConfirmationDialog
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.LiquidGlassCard
@@ -1131,6 +1132,10 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+
+                item(key = "app_updates") {
+                    AppUpdateCard()
                 }
 
                 // Developer Credit Footer Card
