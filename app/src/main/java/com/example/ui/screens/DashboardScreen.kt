@@ -484,36 +484,65 @@ fun DashboardScreen(
                 if (uiState.recentlyViewedEmployees.isNotEmpty()) {
                     item(key = "recently_viewed", contentType = "recent") {
                         LiquidGlassCard(
-                            shape = MaterialTheme.shapes.large,
+                            shape = RoundedCornerShape(23.dp),
+                            elevated = true,
+                            accentBorderColor = sabColors.accent.copy(alpha = 0.24f),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier.fillMaxWidth().padding(15.dp),
+                                verticalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Outlined.History, contentDescription = null, tint = sabColors.accent)
-                                    Text("Recently Viewed", style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 8.dp))
-                                    Spacer(Modifier.weight(1f))
-                                    Text("LAST 8", style = SabNumericBadgeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                uiState.recentlyViewedEmployees.take(5).forEach { employee ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                            .clickable { onEmployeeClick(employee.employeeId) }
-                                            .padding(vertical = 8.dp, horizontal = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Box(
+                                        modifier = Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
+                                            .background(sabColors.accent.copy(alpha = 0.13f)),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Outlined.History, contentDescription = null,
+                                            tint = sabColors.accent, modifier = Modifier.size(19.dp))
+                                    }
+                                    Column(modifier = Modifier.padding(start = 9.dp)) {
+                                        Text("Recently Viewed", style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                        Text("Quickly reopen employee profiles", style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    Text("LAST 8", style = SabNumericBadgeStyle, color = sabColors.accent)
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                uiState.recentlyViewedEmployees.take(5).forEachIndexed { index, employee ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.025f))
+                                            .clickable { onEmployeeClick(employee.employeeId) }
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(sabColors.accent.copy(alpha = 0.20f), Color(0xFF9666F5).copy(alpha = 0.12f))
+                                                    )
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text((index + 1).toString().padStart(2, '0'),
+                                                style = SabNumericBadgeStyle, color = sabColors.accent)
+                                        }
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(employee.fullName, style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text("${employee.employeeId} • ${employee.designation.ifBlank { "Staff" }}",
                                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
-                                        Icon(Icons.Outlined.Badge, contentDescription = "Open profile", tint = sabColors.silver,
-                                            modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.Badge, contentDescription = "Open profile",
+                                            tint = sabColors.silver, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -586,46 +615,70 @@ fun DashboardScreen(
 
                     item(key = "department_card", contentType = "department_stats") {
                         LiquidGlassCard(
-                            shape = MaterialTheme.shapes.large,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
+                            shape = RoundedCornerShape(23.dp),
+                            elevated = true,
+                            accentBorderColor = sabColors.accent.copy(alpha = 0.24f),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 uiState.departmentStats.forEachIndexed { index, deptStat ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
+                                    val activeRatio = if (deptStat.count > 0) {
+                                        (deptStat.activeCount.toFloat() / deptStat.count.toFloat()).coerceIn(0f, 1f)
+                                    } else 0f
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                             .clickable { onNavigateToDirectoryWithDepartment(deptStat.department) }
-                                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            .padding(horizontal = 7.dp, vertical = 11.dp),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = deptStat.department,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = "${deptStat.activeCount} active • ${deptStat.count} total",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = deptStat.department,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${deptStat.activeCount} active  •  ${deptStat.count} total",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Surface(
+                                                color = sabColors.accent.copy(alpha = 0.11f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(0.7.dp, sabColors.accent.copy(alpha = 0.24f))
+                                            ) {
+                                                Text(
+                                                    text = deptStat.count.toString(),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = sabColors.accent,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                                )
+                                            }
                                         }
-                                        Text(
-                                            text = "View →",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = sabColors.accent
+                                        LinearProgressIndicator(
+                                            progress = { activeRatio },
+                                            color = sabColors.accent,
+                                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            strokeCap = StrokeCap.Round,
+                                            modifier = Modifier.fillMaxWidth().height(4.dp)
                                         )
                                     }
                                     if (index < uiState.departmentStats.lastIndex) {
                                         HorizontalDivider(
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                            modifier = Modifier.padding(horizontal = 14.dp)
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f),
+                                            modifier = Modifier.padding(horizontal = 7.dp)
                                         )
                                     }
                                 }
