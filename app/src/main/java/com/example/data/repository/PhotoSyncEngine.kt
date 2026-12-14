@@ -226,7 +226,8 @@ class PhotoSyncEngine(
                             SupabaseConfig.buildObjectPath(employee.employeeId, item.photoHash)
                         }
 
-                        val uploadOutcome = runCatching {
+                        val uploadOutcome = try {
+                            Result.success(run {
                             val alreadyInCloud = executeWithTransientRetry {
                                 supabase.checkStorageObjectExists(objectPath)
                             }.getOrDefault(false)
@@ -271,6 +272,11 @@ class PhotoSyncEngine(
                                     updatedAt = now
                                 )
                             }
+                            })
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Throwable) {
+                            Result.failure(error)
                         }
 
                         if (uploadOutcome.isFailure) {
