@@ -9,3 +9,10 @@
 ## Phase 5 audit — 14 December 2026
 - Employee profile employment timeline now collects its StateFlow with lifecycle awareness, avoiding unnecessary UI collection while the profile is stopped.
 - Kept the existing timeline data source and rendering unchanged; no database or cloud schema changes.
+
+## Security and final-audit hardening — 14 December 2026
+- Moved first-owner bootstrap's SECURITY DEFINER implementation into the non-exposed private schema with an empty search_path; the public PostgREST RPC is now an invoker-only wrapper.
+- Verified the existing Owner can call the bootstrap RPC and confirmed the related SECURITY DEFINER advisor warning is cleared.
+- In-app updater now removes an unfinished DownloadManager job if the Settings screen is closed or its download coroutine is cancelled.
+- CI now runs the complete JVM unit-test suite instead of a manually selected subset and no longer cancels an active build when another commit is pushed.
+- Supabase leaked-password protection remains plan-gated (Pro+); no unsafe SQL or client-side workaround was added on the Free plan.
