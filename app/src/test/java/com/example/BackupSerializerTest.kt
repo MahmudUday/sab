@@ -87,7 +87,7 @@ class BackupSerializerTest {
             mkdirs()
         }
         try {
-            BackupZipArchive.readZipBackup(ByteArrayInputStream(distinctZip), staging)
+            BackupZipArchive.readZipBackup(ByteArrayInputStream(baos.toByteArray()), staging)
         } finally {
             staging.deleteRecursively()
         }
