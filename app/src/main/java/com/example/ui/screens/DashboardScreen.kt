@@ -856,89 +856,74 @@ private fun CloudStatusCard(
     }
 
     LiquidGlassCard(
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(23.dp),
         elevated = true,
         accentBorderColor = if (uiState.cloudSyncStatus == CloudSyncStatus.FAILED) {
-            sabColors.statusTerminated.copy(alpha = 0.45f)
+            sabColors.statusTerminated.copy(alpha = 0.5f)
         } else {
-            sabColors.silver.copy(alpha = 0.25f)
+            sabColors.accent.copy(alpha = 0.28f)
         },
         modifier = modifier.testTag("dashboard_cloud_sync_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxWidth().padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(badgeColor.copy(alpha = 0.20f), sabColors.accent.copy(alpha = 0.08f))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = statusIcon,
-                        contentDescription = "Cloud Sync Status",
-                        tint = badgeColor,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Text(
-                        text = "Cloud Sync & Photos",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Icon(statusIcon, contentDescription = "Cloud Sync Status",
+                        tint = badgeColor, modifier = Modifier.size(21.dp))
                 }
-
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Cloud Sync & Photos", style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    Text("Cloud connection and backup overview", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(8.dp),
+                    color = badgeColor.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(9.dp),
                     border = BorderStroke(0.75.dp, badgeColor.copy(alpha = 0.45f))
                 ) {
-                    Text(
-                        text = badgeLabel,
-                        style = SabNumericBadgeStyle,
-                        color = badgeColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Text(badgeLabel, style = SabNumericBadgeStyle, color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
                 }
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Last check: $lastSyncLabel",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = realtimeLabel,
-                        style = SabNumericBadgeStyle,
-                        color = realtimeColor
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("LAST CHECK", style = SabNumericBadgeStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(lastSyncLabel, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface)
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(realtimeLabel, style = SabNumericBadgeStyle, color = realtimeColor)
                     if (uiState.isOwnerSignedIn) {
-                        Text(
-                            text = "Owner Active",
-                            style = SabNumericBadgeStyle,
-                            color = sabColors.silver
-                        )
+                        Text("OWNER ACTIVE", style = SabNumericBadgeStyle, color = sabColors.silver)
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
                     Triple("Employee Queue", uiState.pendingEmployeeSyncCount, sabColors.accent),
                     Triple("Photo Queue", uiState.pendingPhotoSyncCount, sabColors.silver),
@@ -946,75 +931,63 @@ private fun CloudStatusCard(
                 ).forEach { (label, count, tint) ->
                     Surface(
                         modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(0.65.dp, tint.copy(alpha = 0.35f))
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f),
+                        shape = RoundedCornerShape(13.dp),
+                        border = BorderStroke(0.7.dp, tint.copy(alpha = 0.30f))
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(count.toString(), style = MaterialTheme.typography.titleMedium,
                                 color = tint, fontWeight = FontWeight.Bold)
                             Text(label, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
 
             if (uiState.cloudSyncStatus == CloudSyncStatus.FAILED && !uiState.lastSyncErrorMessage.isNullOrBlank()) {
-                Text(
-                    text = uiState.lastSyncErrorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = sabColors.statusTerminated,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Surface(
+                    color = sabColors.statusTerminated.copy(alpha = 0.09f),
+                    shape = RoundedCornerShape(11.dp),
+                    border = BorderStroke(0.7.dp, sabColors.statusTerminated.copy(alpha = 0.28f))
+                ) {
+                    Text(uiState.lastSyncErrorMessage, style = MaterialTheme.typography.bodySmall,
+                        color = sabColors.statusTerminated, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(10.dp))
+                }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Profile Photo Coverage",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${uiState.syncedPhotoCount} / ${uiState.totalCount}",
-                        style = SabNumericBadgeStyle,
-                        color = sabColors.accent
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("PROFILE PHOTO COVERAGE", style = SabNumericBadgeStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${uiState.syncedPhotoCount} / ${uiState.totalCount}", style = SabNumericBadgeStyle,
+                        color = sabColors.accent)
                 }
                 LinearProgressIndicator(
                     progress = { photoProgress },
                     color = sabColors.accent,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     strokeCap = StrokeCap.Round,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
+                    modifier = Modifier.fillMaxWidth().height(5.dp)
                 )
             }
 
             OutlinedButton(
                 onClick = onOpenCloudSync,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
+                shape = RoundedCornerShape(13.dp),
+                border = BorderStroke(1.dp, sabColors.accent.copy(alpha = 0.48f)),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 49.dp)
                     .testTag("dashboard_cloud_sync_button")
             ) {
-                Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    if (uiState.isOwnerSignedIn) "One-Click Cloud Sync & Audit" else "Check Cloud Updates"
-                )
+                Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(if (uiState.isOwnerSignedIn) "One-Click Cloud Sync & Audit" else "Check Cloud Updates")
             }
         }
     }
