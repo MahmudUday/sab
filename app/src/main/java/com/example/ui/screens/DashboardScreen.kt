@@ -878,65 +878,92 @@ private fun DashboardKpiCard(
         animationSpec = tween(durationMillis = 520),
         label = "dashboard_kpi_count"
     )
+    val cardShape = RoundedCornerShape(22.dp)
     LiquidGlassCard(
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         elevated = true,
-        accentBorderColor = iconTint.copy(alpha = 0.42f),
+        accentBorderColor = iconTint.copy(alpha = 0.48f),
         onClick = onClick,
-        modifier = modifier.animateContentSize(animationSpec = tween(260, easing = FastOutSlowInEasing))
+        modifier = modifier
+            .height(126.dp)
+            .animateContentSize(animationSpec = tween(240, easing = FastOutSlowInEasing))
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f)
                 .background(
-                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                        colors = listOf(iconTint.copy(alpha = 0.13f), Color.Transparent)
+                    Brush.linearGradient(
+                        colors = listOf(
+                            iconTint.copy(alpha = 0.14f),
+                            Color(0xFF10131D).copy(alpha = 0.42f),
+                            Color.Transparent
+                        )
                     )
                 )
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 14.dp, vertical = 13.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier.align(Alignment.CenterStart),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(
-                            width = 0.75.dp,
-                            color = iconTint.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(12.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = iconTint,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
+                    text = title.uppercase(Locale.getDefault()),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
+                Text(
+                    text = animatedCount.toString(),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip
+                )
             }
-            Text(
-                text = animatedCount.toString(),
-                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                iconTint.copy(alpha = 0.22f),
+                                iconTint.copy(alpha = 0.08f)
+                            )
+                        )
+                    )
+                    .border(
+                        0.8.dp,
+                        iconTint.copy(alpha = 0.34f),
+                        RoundedCornerShape(15.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(0.28f)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(iconTint.copy(alpha = 0.9f), iconTint.copy(alpha = 0.08f))
+                        )
+                    )
             )
         }
     }
