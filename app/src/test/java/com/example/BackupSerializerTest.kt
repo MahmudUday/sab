@@ -152,4 +152,35 @@ class BackupSerializerTest {
         }
     }
 
+
+    @Test
+    fun zipArchiveRejectsExcessivePhotoEntryCount() {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zip ->
+            zip.putNextEntry(ZipEntry("backup.json"))
+            zip.write("""{"app":"SAB Electroplaters Employee Directory","schemaVersion":4,"totalCount":0,"employees":[]}""".toByteArray())
+            zip.closeEntry()
+            repeat(1_001) { index ->
+                zip.putNextEntry(ZipEntry("photos/$index.jpg"))
+                zip.write(byteArrayOf(1))
+                zip.closeEntry()
+            }
+        }
+        val staging = File.createTempFile("zip_many_", "_dir").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            var rejected = false
+            try {
+                BackupZipArchive.readZipBackup(ByteArrayInputStream(baos.toByteArray()), staging)
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue("Archives with more than 1,000 photos must be rejected", rejected)
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
 }
