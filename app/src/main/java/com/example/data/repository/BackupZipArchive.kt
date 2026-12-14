@@ -26,7 +26,8 @@ object BackupZipArchive {
     private const val MAX_PHOTO_ENTRIES = 1_000
 
     fun portablePhotoEntryName(employeeId: String, fileName: String): String {
-        val safeId = employeeId.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val safeId = employeeId.toByteArray(Charsets.UTF_8)
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
         return "photos/$safeId-$fileName"
     }
 
