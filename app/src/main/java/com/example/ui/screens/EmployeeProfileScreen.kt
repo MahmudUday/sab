@@ -403,14 +403,21 @@ private fun EmployeeProfilePageContent(
     ) {
         item(key = "hero") {
             LiquidGlassCard(
-                shape = MaterialTheme.shapes.extraLarge,
+                shape = RoundedCornerShape(28.dp),
                 elevated = true,
+                accentBorderColor = sabColors.accent,
+                containerTint = Color(0xFF101725),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    Text(
+                        text = "SAB • PEOPLE OPERATIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = sabColors.accent
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -444,8 +451,9 @@ private fun EmployeeProfilePageContent(
                             )
                             Text(
                                 text = employee.fullName,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Color.White,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -587,9 +595,9 @@ private fun EmployeeProfilePageContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Employment Information",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = "EMPLOYMENT INFORMATION",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = sabColors.accent
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
@@ -679,9 +687,9 @@ private fun EmployeeProfilePageContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Employment Timeline",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = "EMPLOYMENT TIMELINE",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = sabColors.accent
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                     if (employee.joiningDate.isNotBlank()) {
