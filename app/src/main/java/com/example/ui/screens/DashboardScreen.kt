@@ -140,36 +140,34 @@ fun DashboardScreen(
             item(key = "backup_banner", contentType = "banner") {
                 AnimatedVisibility(visible = uiState.isManagementMode && uiState.isBackupOverdue) {
                     LiquidGlassCard(
-                        shape = MaterialTheme.shapes.medium,
+                        shape = RoundedCornerShape(20.dp),
                         elevated = true,
-                        accentBorderColor = sabColors.silver.copy(alpha = 0.45f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
+                        accentBorderColor = sabColors.accent.copy(alpha = 0.34f),
+                        containerTint = sabColors.accent.copy(alpha = 0.035f),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                             .testTag("backup_reminder_banner")
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(11.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Backup,
-                                contentDescription = "Backup reminder",
-                                tint = sabColors.accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Local Backup Reminder",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                            Box(
+                                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+                                    .background(sabColors.accent.copy(alpha = 0.13f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.Backup, contentDescription = "Backup reminder",
+                                    tint = sabColors.accent, modifier = Modifier.size(21.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("Local Backup Reminder", style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     text = if (uiState.lastBackupTimestamp == 0L) {
-                                        "Export a local ZIP copy (records + photos) for offline archival."
+                                        "Create a ZIP backup of records and photos."
                                     } else {
-                                        "Last local backup is older than ${uiState.backupReminderDays} days."
+                                        "Your last local backup is older than ${uiState.backupReminderDays} days."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -179,7 +177,7 @@ fun DashboardScreen(
                                 onClick = onBackupNowClick,
                                 modifier = Modifier.testTag("backup_now_banner_button")
                             ) {
-                                Text("Backup", color = sabColors.accent)
+                                Text("BACK UP", color = sabColors.accent, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -1258,13 +1256,16 @@ private fun SectionHeader(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
             text = trailing,
             style = SabNumericBadgeStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = SabTheme.colors.accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
