@@ -193,25 +193,35 @@ private suspend fun downloadSabApk(context: Context, release: SabRelease): Uri {
         .setAllowedOverRoaming(true)
         .setDestinationInExternalFilesDir(context, android.os.Environment.DIRECTORY_DOWNLOADS, "sab-${release.tag}.apk")
     val id = manager.enqueue(request)
-    repeat(600) {
-        currentCoroutineContext().ensureActive()
-        val query = DownloadManager.Query().setFilterById(id)
-        manager.query(query)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                when (cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
-                    DownloadManager.STATUS_SUCCESSFUL -> return manager.getUriForDownloadedFile(id)
-                        ?: throw IllegalStateException("Downloaded APK could not be opened.")
-                    DownloadManager.STATUS_FAILED -> {
-                        val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                        throw IllegalStateException("APK download failed (code $reason).")
+    var completed = false
+    try {
+        repeat(600) {
+            currentCoroutineContext().ensureActive()
+            val query = DownloadManager.Query().setFilterById(id)
+            manager.query(query)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    when (cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
+                        DownloadManager.STATUS_SUCCESSFUL -> {
+                            val uri = manager.getUriForDownloadedFile(id)
+                                ?: throw IllegalStateException("Downloaded APK could not be opened.")
+                            completed = true
+                            return uri
+                        }
+                        DownloadManager.STATUS_FAILED -> {
+                            val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                            throw IllegalStateException("APK download failed (code $reason).")
+                        }
                     }
                 }
             }
+            delay(1000)
         }
-        delay(1000)
+        throw IllegalStateException("Download timed out. Please retry.")
+    } finally {
+        // Settings can leave composition while a download is running. Do not leave
+        // an orphaned DownloadManager job behind when its coroutine is cancelled.
+        if (!completed) manager.remove(id)
     }
-    manager.remove(id)
-    throw IllegalStateException("Download timed out. Please retry.")
 }
 
 private fun launchSabInstaller(context: Context, apkUri: Uri): Boolean {
