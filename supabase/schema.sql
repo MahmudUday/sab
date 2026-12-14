@@ -85,7 +85,7 @@ ALTER TABLE public.app_owners ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS sab_app_owners_self_select ON public.app_owners;
 CREATE POLICY sab_app_owners_self_select ON public.app_owners
     FOR SELECT TO authenticated
-    USING (auth.uid() = user_id);
+    USING ((SELECT auth.uid()) = user_id);
 
 -- If an owner account already exists in Supabase Auth and app_owners is empty, register it automatically
 INSERT INTO public.app_owners (user_id, email, created_at)
@@ -96,16 +96,23 @@ ORDER BY created_at ASC
 LIMIT 1
 ON CONFLICT (user_id) DO NOTHING;
 
-CREATE OR REPLACE FUNCTION public.is_directory_owner()
+-- Keep the SECURITY DEFINER owner predicate outside exposed public RPC schema.
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC, anon;
+GRANT USAGE ON SCHEMA private TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.is_directory_owner()
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public
-AS $$
+SET search_path = ''
+AS $
     SELECT auth.uid() IS NOT NULL
        AND EXISTS (SELECT 1 FROM public.app_owners WHERE user_id = auth.uid());
-$$;
+$;
+REVOKE ALL ON FUNCTION private.is_directory_owner() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.is_directory_owner() TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.claim_first_owner()
 RETURNS BOOLEAN
@@ -139,8 +146,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.is_directory_owner() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.is_directory_owner() TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.claim_first_owner() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.claim_first_owner() TO authenticated;
 
 REVOKE ALL ON FUNCTION public.claim_first_owner() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.claim_first_owner() TO authenticated;
@@ -191,18 +198,18 @@ CREATE POLICY sab_employees_public_read ON public.employees
 DROP POLICY IF EXISTS sab_employees_owner_insert ON public.employees;
 CREATE POLICY sab_employees_owner_insert ON public.employees
     FOR INSERT TO authenticated
-    WITH CHECK (public.is_directory_owner());
+    WITH CHECK (private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_employees_owner_update ON public.employees;
 CREATE POLICY sab_employees_owner_update ON public.employees
     FOR UPDATE TO authenticated
-    USING (public.is_directory_owner())
-    WITH CHECK (public.is_directory_owner());
+    USING (private.is_directory_owner())
+    WITH CHECK (private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_employees_owner_delete ON public.employees;
 CREATE POLICY sab_employees_owner_delete ON public.employees
     FOR DELETE TO authenticated
-    USING (public.is_directory_owner());
+    USING (private.is_directory_owner());
 
 -- Employee photos table: public SELECT, owner-only INSERT/UPDATE/DELETE
 DROP POLICY IF EXISTS sab_employee_photos_public_read ON public.employee_photos;
@@ -213,18 +220,18 @@ CREATE POLICY sab_employee_photos_public_read ON public.employee_photos
 DROP POLICY IF EXISTS sab_employee_photos_owner_insert ON public.employee_photos;
 CREATE POLICY sab_employee_photos_owner_insert ON public.employee_photos
     FOR INSERT TO authenticated
-    WITH CHECK (public.is_directory_owner());
+    WITH CHECK (private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_employee_photos_owner_update ON public.employee_photos;
 CREATE POLICY sab_employee_photos_owner_update ON public.employee_photos
     FOR UPDATE TO authenticated
-    USING (public.is_directory_owner())
-    WITH CHECK (public.is_directory_owner());
+    USING (private.is_directory_owner())
+    WITH CHECK (private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_employee_photos_owner_delete ON public.employee_photos;
 CREATE POLICY sab_employee_photos_owner_delete ON public.employee_photos
     FOR DELETE TO authenticated
-    USING (public.is_directory_owner());
+    USING (private.is_directory_owner());
 
 -- Status history table: public SELECT, owner-only INSERT/UPDATE/DELETE
 DROP POLICY IF EXISTS sab_status_history_public_read ON public.status_history;
@@ -235,18 +242,18 @@ CREATE POLICY sab_status_history_public_read ON public.status_history
 DROP POLICY IF EXISTS sab_status_history_owner_insert ON public.status_history;
 CREATE POLICY sab_status_history_owner_insert ON public.status_history
     FOR INSERT TO authenticated
-    WITH CHECK (public.is_directory_owner());
+    WITH CHECK (private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_status_history_owner_update ON public.status_history;
 CREATE POLICY sab_status_history_owner_update ON public.status_history
     FOR UPDATE TO authenticated
-    USING (public.is_directory_owner())
-    WITH CHECK (public.is_directory_owner());
+    USING (private.is_directory_owner())
+    WITH CHECK (private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_status_history_owner_delete ON public.status_history;
 CREATE POLICY sab_status_history_owner_delete ON public.status_history
     FOR DELETE TO authenticated
-    USING (public.is_directory_owner());
+    USING (private.is_directory_owner());
 
 -- 3b. Section Management fixed leadership profiles (Chinese Boss 01, Chinese Boss 02, Supervisor)
 CREATE TABLE IF NOT EXISTS public.section_profiles (
@@ -279,18 +286,18 @@ CREATE POLICY sab_section_profiles_public_read ON public.section_profiles
 DROP POLICY IF EXISTS sab_section_profiles_owner_insert ON public.section_profiles;
 CREATE POLICY sab_section_profiles_owner_insert ON public.section_profiles
     FOR INSERT TO authenticated
-    WITH CHECK (public.is_directory_owner());
+    WITH CHECK (private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_section_profiles_owner_update ON public.section_profiles;
 CREATE POLICY sab_section_profiles_owner_update ON public.section_profiles
     FOR UPDATE TO authenticated
-    USING (public.is_directory_owner())
-    WITH CHECK (public.is_directory_owner());
+    USING (private.is_directory_owner())
+    WITH CHECK (private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_section_profiles_owner_delete ON public.section_profiles;
 CREATE POLICY sab_section_profiles_owner_delete ON public.section_profiles
     FOR DELETE TO authenticated
-    USING (public.is_directory_owner());
+    USING (private.is_directory_owner());
 
 -- 7. Canonical Storage bucket "employee-photos": public SELECT, owner-only INSERT/UPDATE/DELETE
 INSERT INTO storage.buckets (id, name, public)
@@ -310,18 +317,18 @@ CREATE POLICY sab_employee_photos_storage_read ON storage.objects
 DROP POLICY IF EXISTS sab_employee_photos_storage_insert ON storage.objects;
 CREATE POLICY sab_employee_photos_storage_insert ON storage.objects
     FOR INSERT TO authenticated
-    WITH CHECK (bucket_id = 'employee-photos' AND public.is_directory_owner());
+    WITH CHECK (bucket_id = 'employee-photos' AND private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_employee_photos_storage_update ON storage.objects;
 CREATE POLICY sab_employee_photos_storage_update ON storage.objects
     FOR UPDATE TO authenticated
-    USING (bucket_id = 'employee-photos' AND public.is_directory_owner())
-    WITH CHECK (bucket_id = 'employee-photos' AND public.is_directory_owner());
+    USING (bucket_id = 'employee-photos' AND private.is_directory_owner())
+    WITH CHECK (bucket_id = 'employee-photos' AND private.is_directory_owner());
 
 DROP POLICY IF EXISTS sab_employee_photos_storage_delete ON storage.objects;
 CREATE POLICY sab_employee_photos_storage_delete ON storage.objects
     FOR DELETE TO authenticated
-    USING (bucket_id = 'employee-photos' AND public.is_directory_owner());
+    USING (bucket_id = 'employee-photos' AND private.is_directory_owner());
 
 -- 8. Enable Supabase Realtime live updates across devices (safe & idempotent)
 ALTER TABLE public.employees REPLICA IDENTITY FULL;
