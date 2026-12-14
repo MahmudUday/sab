@@ -6,6 +6,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -153,15 +158,46 @@ fun DirectoryScreen(
                 onTitleTap = onTitleTap
             )
 
-            // Premium directory search surface
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 3.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+            // Premium directory hero
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+                    .clip(RoundedCornerShape(21.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF0A0D15), Color(0xFF121B2B), Color(0xFF171326))
+                        )
+                    )
+                    .border(
+                        0.9.dp,
+                        Brush.linearGradient(
+                            listOf(sabColors.accent.copy(alpha = 0.48f),
+                                Color(0xFFB8C4D8).copy(alpha = 0.12f),
+                                Color(0xFF9666F5).copy(alpha = 0.30f))
+                        ),
+                        RoundedCornerShape(21.dp)
+                    )
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("PEOPLE DIRECTORY", style = MaterialTheme.typography.labelSmall,
-                    color = sabColors.accent)
-                Text("Find your people", style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("PEOPLE DIRECTORY", style = MaterialTheme.typography.labelSmall,
+                        color = sabColors.accent)
+                    Text("Find your people", style = MaterialTheme.typography.titleLarge,
+                        color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Text("Search, filter and open employee profiles",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFFADB8C9),
+                        maxLines = 1)
+                }
+                Box(
+                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
+                        .background(sabColors.accent.copy(alpha = 0.15f))
+                        .border(0.8.dp, sabColors.accent.copy(alpha = 0.32f), RoundedCornerShape(15.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Search, contentDescription = null,
+                        tint = sabColors.accent, modifier = Modifier.size(23.dp))
+                }
             }
 
             val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -577,17 +613,17 @@ private fun DirectoryFilterChip(
                 style = MaterialTheme.typography.labelMedium
             )
         },
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(
             width = 0.75.dp,
             color = if (selected) {
                 sabColors.accent.copy(alpha = 0.65f)
             } else {
-                MaterialTheme.colorScheme.outlineVariant
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
             }
         ),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.58f),
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             selectedContainerColor = sabColors.accentContainer,
             selectedLabelColor = sabColors.accent
