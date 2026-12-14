@@ -287,16 +287,16 @@ private fun SectionProfileCard(
     }
 
     LiquidGlassCard(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         elevated = profile.isAssigned,
-        accentBorderColor = if (profile.isAssigned) sabColorsSilver.copy(alpha = 0.28f) else null,
+        accentBorderColor = if (profile.isAssigned) sabColorsAccent.copy(alpha = 0.24f) else sabColorsSilver.copy(alpha = 0.12f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("section_card_${profile.slotKey}")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -310,8 +310,8 @@ private fun SectionProfileCard(
                 ) {
                     Surface(
                         color = sabColorsAccentContainer.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(0.75.dp, sabColorsSilver.copy(alpha = 0.35f))
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(0.8.dp, sabColorsAccent.copy(alpha = 0.26f))
                     ) {
                         Text(
                             text = profile.slotTitle.uppercase(),
