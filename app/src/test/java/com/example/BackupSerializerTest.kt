@@ -87,7 +87,7 @@ class BackupSerializerTest {
             mkdirs()
         }
         try {
-            BackupZipArchive.readZipBackup(ByteArrayInputStream(baos.toByteArray()), staging)
+            BackupZipArchive.readZipBackup(ByteArrayInputStream(distinctZip), staging)
         } finally {
             staging.deleteRecursively()
         }
@@ -100,12 +100,22 @@ class BackupSerializerTest {
             zip.putNextEntry(ZipEntry("backup.json"))
             zip.write("""{"app":"SAB Electroplaters Employee Directory","schemaVersion":4,"totalCount":0,"employees":[]}""".toByteArray())
             zip.closeEntry()
-            zip.putNextEntry(ZipEntry("photos/employee.jpg"))
+            zip.putNextEntry(ZipEntry("photos/photoA.jpg"))
             zip.write(byteArrayOf(1, 2, 3))
             zip.closeEntry()
-            zip.putNextEntry(ZipEntry("photos/employee.jpg"))
+            zip.putNextEntry(ZipEntry("photos/photoB.jpg"))
             zip.write(byteArrayOf(4, 5, 6))
             zip.closeEntry()
+        }
+        // ZipOutputStream rejects duplicate names itself. Rewrite the second entry
+        // name in both local and central-directory records to simulate a hostile ZIP.
+        val distinctZip = baos.toByteArray()
+        val from = "photoB".toByteArray(Charsets.UTF_8)
+        val to = "photoA".toByteArray(Charsets.UTF_8)
+        for (index in 0..distinctZip.size - from.size) {
+            if (from.indices.all { distinctZip[index + it] == from[it] }) {
+                to.copyInto(distinctZip, index)
+            }
         }
         val staging = File.createTempFile("zip_duplicate_", "_dir").apply {
             delete()
