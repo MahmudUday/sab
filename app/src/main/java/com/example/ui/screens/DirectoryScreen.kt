@@ -208,6 +208,12 @@ fun DirectoryScreen(
             )
             val searchShape = remember { RoundedCornerShape(21.dp) }
 
+            Text(
+                "SEARCH EMPLOYEES",
+                style = MaterialTheme.typography.labelSmall,
+                color = sabColors.silver,
+                modifier = Modifier.padding(start = 21.dp, top = 2.dp, bottom = 6.dp)
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -215,7 +221,7 @@ fun DirectoryScreen(
                     .liquidGlassSurface(
                         cornerRadius = 21.dp,
                         elevated = true,
-                        accentBorder = if (isSearchFocused) sabColors.accent else null
+                        accentBorder = if (isSearchFocused) sabColors.accent else sabColors.accent.copy(alpha = 0.16f)
                     )
             ) {
                 BasicTextField(
@@ -294,6 +300,12 @@ fun DirectoryScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Status Filter Chips
+            Text(
+                "EMPLOYMENT STATUS",
+                style = MaterialTheme.typography.labelSmall,
+                color = sabColors.silver,
+                modifier = Modifier.padding(start = 19.dp, top = 5.dp, bottom = 3.dp)
+            )
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -336,7 +348,12 @@ fun DirectoryScreen(
             val deptCountMap = remember(uiState.departmentStats) {
                 uiState.departmentStats.associate { it.department to it.count }
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "DEPARTMENT",
+                style = MaterialTheme.typography.labelSmall,
+                color = sabColors.silver,
+                modifier = Modifier.padding(start = 19.dp, top = 7.dp, bottom = 3.dp)
+            )
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -368,7 +385,12 @@ fun DirectoryScreen(
 
             // Designation Filter Chips
             if (uiState.availableDesignations.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "DESIGNATION",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = sabColors.silver,
+                    modifier = Modifier.padding(start = 19.dp, top = 7.dp, bottom = 3.dp)
+                )
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
