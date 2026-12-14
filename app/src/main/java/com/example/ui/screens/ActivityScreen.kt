@@ -58,9 +58,10 @@ fun ActivityScreen(
             }
             item {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    Text("SAB • PEOPLE OPERATIONS", style = SabNumericBadgeStyle, color = SabTheme.colors.accent)
                     Text("Recent Activity", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
                     Text("Employee status changes and recent record updates.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -68,7 +69,7 @@ fun ActivityScreen(
             if (uiState.recentStatusChanges.isNotEmpty()) {
                 item { ActivitySectionTitle("Status history", uiState.recentStatusChanges.size) }
                 item {
-                    LiquidGlassCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    LiquidGlassCard(shape = RoundedCornerShape(24.dp), accentBorderColor = SabTheme.colors.accent.copy(alpha = 0.24f), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                         Column(modifier = Modifier.padding(vertical = 5.dp)) {
                             uiState.recentStatusChanges.forEachIndexed { index, entry ->
                                 ActivityHistoryRow(entry, employees[entry.employeeId]?.fullName, onEmployeeClick)
@@ -106,7 +107,7 @@ private fun ActivitySectionTitle(title: String, count: Int) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-        Text(count.toString() + " RECORDS", style = SabNumericBadgeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(count.toString().padStart(2, '0') + " RECORDS", style = SabNumericBadgeStyle, color = SabTheme.colors.silver)
     }
 }
 
