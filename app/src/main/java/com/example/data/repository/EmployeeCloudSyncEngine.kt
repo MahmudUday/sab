@@ -18,6 +18,7 @@ import com.example.data.remote.SupabaseHistoryRecord
 import com.example.data.remote.SupabasePhotoTransport
 import com.example.data.remote.SupabaseSchemaSql
 import com.example.data.remote.SupabaseSectionProfileRecord
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -140,7 +141,7 @@ class EmployeeCloudSyncEngine(
     suspend fun pullEssentialCloudRosterFirst(
         onProgress: (CloudSyncProgress) -> Unit = {}
     ): Result<EssentialPullSummary> = syncMutex.withLock {
-        runCatching {
+        try {
             check(transport.isConfigured()) { "Supabase is not configured." }
             check(isOnline()) { "Offline" }
 
@@ -253,12 +254,18 @@ class EmployeeCloudSyncEngine(
                     total = 3
                 )
             )
-            EssentialPullSummary(
-                remoteEmployeesCount = remoteEmployees.size,
-                pulledToDeviceCount = pulledCount,
-                linkedRemotePhotosCount = linkedPhotos,
-                sectionProfilesSyncedCount = sectionsSynced
+            Result.success(
+                EssentialPullSummary(
+                    remoteEmployeesCount = remoteEmployees.size,
+                    pulledToDeviceCount = pulledCount,
+                    linkedRemotePhotosCount = linkedPhotos,
+                    sectionProfilesSyncedCount = sectionsSynced
+                )
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Result.failure(error)
         }
     }
 
@@ -505,8 +512,13 @@ class EmployeeCloudSyncEngine(
                     else Result.success(emptyList())
                 }
                 val photoRefDef = async {
-                    runCatching { photoTransport.fetchRemotePhotoReferences() }
-                        .getOrElse { Result.failure(it) }
+                    try {
+                        photoTransport.fetchRemotePhotoReferences()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        Result.failure(error)
+                    }
                 }
                 val sectionsDef = async { transport.fetchSectionProfiles() }
                 Tuple5(
