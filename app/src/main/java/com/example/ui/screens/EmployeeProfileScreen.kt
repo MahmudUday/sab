@@ -947,18 +947,21 @@ private fun ProfileDetailRow(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = sabColors.silver,
-            modifier = Modifier.size(19.dp)
+            tint = sabColors.accent.copy(alpha = 0.88f),
+            modifier = Modifier.size(20.dp)
         )
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f).padding(vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
+                text = label.uppercase(),
+                style = SabNumericBadgeStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
