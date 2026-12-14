@@ -150,17 +150,38 @@ fun AppUpdateCard(modifier: Modifier = Modifier) {
 }
 
 private fun fetchLatestSabRelease(): SabRelease {
+    var apiFailure: Exception? = null
+    try {
+        return fetchLatestSabReleaseFromApi()
+    } catch (error: Exception) {
+        apiFailure = error
+    }
+
+    // Some mobile networks or GitHub API rate-limit responses can block api.github.com
+    // (including HTTP 430). Fall back to GitHub's public latest-release redirect.
+    try {
+        return fetchLatestSabReleaseFromWeb()
+    } catch (fallbackError: Exception) {
+        val apiMessage = apiFailure?.message?.take(80) ?: "API unavailable"
+        val webMessage = fallbackError.message?.take(80) ?: "release page unavailable"
+        throw IllegalStateException("GitHub update check failed ($apiMessage; fallback: $webMessage)")
+    }
+}
+
+private fun fetchLatestSabReleaseFromApi(): SabRelease {
     val connection = (URL("https://api.github.com/repos/MahmudUday/sab/releases/latest").openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 15000
         readTimeout = 20000
+        instanceFollowRedirects = true
         setRequestProperty("Accept", "application/vnd.github+json")
         setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         setRequestProperty("User-Agent", "Electroplating-SAB-Android")
     }
     try {
-        if (connection.responseCode !in 200..299) {
-            throw IllegalStateException(if (connection.responseCode == 404) "No published release yet." else "GitHub returned HTTP ${connection.responseCode}.")
+        val responseCode = connection.responseCode
+        if (responseCode !in 200..299) {
+            throw IllegalStateException(if (responseCode == 404) "No published release yet." else "GitHub API returned HTTP $responseCode.")
         }
         val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         val tag = json.optString("tag_name")
@@ -177,6 +198,33 @@ private fun fetchLatestSabRelease(): SabRelease {
             }
         }
         return SabRelease(tag, versionCode, apkUrl ?: throw IllegalStateException("No downloadable APK attached to the latest release."), json.optString("body"))
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun fetchLatestSabReleaseFromWeb(): SabRelease {
+    val connection = (URL("https://github.com/MahmudUday/sab/releases/latest").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 15000
+        readTimeout = 20000
+        instanceFollowRedirects = true
+        setRequestProperty("Accept", "text/html")
+        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Electroplating-SAB-Android")
+    }
+    try {
+        val responseCode = connection.responseCode
+        if (responseCode !in 200..299) {
+            throw IllegalStateException("GitHub release page returned HTTP $responseCode.")
+        }
+        val finalPath = connection.url.path
+        val tag = Regex("/releases/tag/([^/]+)").find(finalPath)?.groupValues?.get(1)
+            ?: throw IllegalStateException("Could not identify the latest release tag.")
+        val versionCode = Regex("(\\d+)$").find(tag)?.groupValues?.get(1)?.toIntOrNull()
+            ?: throw IllegalStateException("Release tag has no version number.")
+        // GitHub resolves this stable URL to the APK attached to the latest release.
+        val apkUrl = "https://github.com/MahmudUday/sab/releases/latest/download/app-release.apk"
+        return SabRelease(tag, versionCode, apkUrl, "")
     } finally {
         connection.disconnect()
     }
