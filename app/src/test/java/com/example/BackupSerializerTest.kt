@@ -92,4 +92,64 @@ class BackupSerializerTest {
             staging.deleteRecursively()
         }
     }
+
+    @Test
+    fun zipArchiveRejectsDuplicatePhotoEntriesInsteadOfOverwritingStagedFiles() {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zip ->
+            zip.putNextEntry(ZipEntry("backup.json"))
+            zip.write("""{"app":"SAB Electroplaters Employee Directory","schemaVersion":4,"totalCount":0,"employees":[]}""".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("photos/employee.jpg"))
+            zip.write(byteArrayOf(1, 2, 3))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("photos/employee.jpg"))
+            zip.write(byteArrayOf(4, 5, 6))
+            zip.closeEntry()
+        }
+        val staging = File.createTempFile("zip_duplicate_", "_dir").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            var rejected = false
+            try {
+                BackupZipArchive.readZipBackup(ByteArrayInputStream(baos.toByteArray()), staging)
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue("Duplicate photo entry must be rejected", rejected)
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun zipArchiveRejectsPhotoPathTraversal() {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zip ->
+            zip.putNextEntry(ZipEntry("backup.json"))
+            zip.write("""{"app":"SAB Electroplaters Employee Directory","schemaVersion":4,"totalCount":0,"employees":[]}""".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("photos/../outside.jpg"))
+            zip.write(byteArrayOf(1))
+            zip.closeEntry()
+        }
+        val staging = File.createTempFile("zip_traversal_", "_dir").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            var rejected = false
+            try {
+                BackupZipArchive.readZipBackup(ByteArrayInputStream(baos.toByteArray()), staging)
+            } catch (_: SecurityException) {
+                rejected = true
+            }
+            assertTrue("Path traversal entry must be rejected", rejected)
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
 }
