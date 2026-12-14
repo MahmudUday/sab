@@ -53,6 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -275,6 +278,7 @@ fun EmployeeFormDialog(
                     onValueChange = { fullName = it },
                     label = { Text("Full Name *") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -288,6 +292,7 @@ fun EmployeeFormDialog(
                     label = { Text("Designation *") },
                     placeholder = { Text("e.g. Operator") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -391,6 +396,7 @@ fun EmployeeFormDialog(
                     onValueChange = { contactNumber = it },
                     label = { Text("Contact Number (Optional)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
