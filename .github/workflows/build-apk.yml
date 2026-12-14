@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: sab-release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-apk:
@@ -43,19 +43,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Run unit tests
+      - name: Run complete unit test suite
         run: |
           ./gradlew :app:testDebugUnitTest \
-            --tests "com.example.InitialEmployeeSeedTest" \
-            --tests "com.example.VerifiedRosterSyncEngineTest" \
-            --tests "com.example.SupabaseEmployeeSyncTest" \
-            --tests "com.example.BackupSerializerTest" \
-            --tests "com.example.EmployeeValidatorTest" \
-            --tests "com.example.ExcelWorkbookCodecTest" \
-            --tests "com.example.BulkPhotoMatcherTest" \
-            --tests "com.example.PhotoSyncLogicTest" \
-            --tests "com.example.SearchMatcherTest" \
-            --tests "com.example.ExampleUnitTest" \
             -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
             --no-daemon
