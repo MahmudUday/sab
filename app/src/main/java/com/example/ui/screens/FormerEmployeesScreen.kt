@@ -74,8 +74,37 @@ fun FormerEmployeesScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item(key = "former_archive_intro", contentType = "header") {
+                    Surface(
+                        color = sabColors.accentContainer.copy(alpha = 0.34f),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(0.8.dp, sabColors.accent.copy(alpha = 0.28f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = sabColors.accent.copy(alpha = 0.12f),
+                                shape = RoundedCornerShape(13.dp)
+                            ) {
+                                Icon(Icons.Outlined.History, contentDescription = null, tint = sabColors.accent,
+                                    modifier = Modifier.padding(10.dp).size(21.dp))
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("EMPLOYEE ARCHIVE", style = SabNumericBadgeStyle, color = sabColors.accent)
+                                Text("${uiState.formerEmployees.size} preserved profiles", style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface)
+                                Text("Resigned and terminated records remain available here.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
                 if (uiState.formerEmployees.isEmpty()) {
                     item(key = "empty_former", contentType = "empty") {
                         EmptyDirectoryNotice(
@@ -99,11 +128,11 @@ fun FormerEmployeesScreen(
                             trailingAction = {
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(0.8.dp, sabColors.accent.copy(alpha = 0.18f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(11.dp)) {
+                                    Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
