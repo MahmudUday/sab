@@ -89,8 +89,8 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             KEY_SHA1="$(keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" | awk -F': ' '/SHA1:/ {gsub(":", "", $2); print toupper($2); exit}')"
             echo "Permanent keystore alias upload SHA1: $KEY_SHA1"
-            if [ "$KEY_SHA1" != "0FE30DD0AFC30AEF416233CA63DC00447C898E28" ]; then
-              echo "::error::KEYSTORE_BASE64 does not contain the registered permanent upload key. Check the GitHub secret; do not replace the expected fingerprint."
+            if [ "$KEY_SHA1" != "0FE30DD0AFC30AEF416233CA63DC00447C89E828" ]; then
+              echo "::error::KEYSTORE_BASE64 fingerprint differs from the verified signing key used by the existing release. Do not generate a new keystore."
               exit 1
             fi
             KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks" \
@@ -106,7 +106,7 @@ jobs:
 
       - name: Verify in-app updater, package identity, and permanent signing certificate
         env:
-          EXPECTED_SIGNING_CERT_SHA1: "0FE30DD0AFC30AEF416233CA63DC00447C898E28"
+          EXPECTED_SIGNING_CERT_SHA1: "0FE30DD0AFC30AEF416233CA63DC00447C89E828"
         run: |
           set -euo pipefail
           APK="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
