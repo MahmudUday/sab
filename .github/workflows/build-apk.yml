@@ -45,10 +45,20 @@ jobs:
 
       - name: Run complete unit test suite
         run: |
-          ./gradlew :app:testDebugUnitTest \
-            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
-            -Dorg.gradle.workers.max=2 \
-            --no-daemon
+          for attempt in 1 2; do
+            if ./gradlew :app:testDebugUnitTest \
+              -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
+              -Dorg.gradle.workers.max=2 \
+              --no-daemon; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 1 ]; then
+              echo "::warning::Unit test attempt failed; retrying once for transient dependency/network failures."
+              sleep 10
+            fi
+          done
+          echo "::error::Unit tests failed on both attempts."
+          exit 1
 
       - name: Configure Supabase Secrets for Release APK
         env:
