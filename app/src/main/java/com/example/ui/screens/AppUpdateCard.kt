@@ -105,8 +105,12 @@ fun AppUpdateCard(modifier: Modifier = Modifier) {
                                     status = "New version found. Downloading signed APK…"
                                     val uri = withContext(Dispatchers.IO) { downloadSabApk(context, release) }
                                     downloadedApk = uri
-                                    status = "Download complete. Tap Install Update to continue."
-                                    launchSabInstaller(context, uri)
+                                    val installerOpened = launchSabInstaller(context, uri)
+                                    status = if (installerOpened) {
+                                        "Download complete. Confirm installation in Android."
+                                    } else {
+                                        "APK downloaded. Allow SAB to install unknown apps, return here, then tap Install Update."
+                                    }
                                 }
                             } catch (error: CancellationException) {
                                 throw error
@@ -126,7 +130,12 @@ fun AppUpdateCard(modifier: Modifier = Modifier) {
                     }
                 }
                 downloadedApk?.let { apk ->
-                    OutlinedButton(onClick = { launchSabInstaller(context, apk) }) {
+                    OutlinedButton(onClick = {
+                        val installerOpened = launchSabInstaller(context, apk)
+                        if (!installerOpened) {
+                            status = "Enable Allow from this source for SAB, return here, then tap Install Update again."
+                        }
+                    }) {
                         Text("Install Update")
                     }
                 }
@@ -205,15 +214,16 @@ private suspend fun downloadSabApk(context: Context, release: SabRelease): Uri {
     throw IllegalStateException("Download timed out. Please retry.")
 }
 
-private fun launchSabInstaller(context: Context, apkUri: Uri) {
+private fun launchSabInstaller(context: Context, apkUri: Uri): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
         val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(settingsIntent)
-        return
+        return false
     }
     val installIntent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(apkUri, "application/vnd.android.package-archive")
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     context.startActivity(installIntent)
+    return true
 }
