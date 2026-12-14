@@ -307,6 +307,7 @@ class EmployeeRepository(
         pendingPhotoUri: Uri? = null,
         removeExistingPhoto: Boolean = false
     ): Result<SectionProfileEntity> = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) return@withContext Result.failure(SecurityException(ownerAccessDeniedMessage()))
         runCatching {
             ensureDefaultSectionSlots()
             val existing = employeeDao.getSectionProfile(slot.slotKey)
@@ -411,6 +412,18 @@ class EmployeeRepository(
 
     fun isOwnerSignedIn(): Boolean = cachedOwnerSession != null
 
+    /** Defense-in-depth for every user-initiated local mutation. Cloud sync and
+     * first-install migrations deliberately use their dedicated internal paths. */
+    private suspend fun hasOwnerManagementAccess(): Boolean {
+        val preferences = settingsStore?.preferencesFlow?.first()
+        val session = cachedOwnerSession ?: preferences?.ownerSession
+        if (cachedOwnerSession == null) cachedOwnerSession = session
+        return session != null && (preferences?.isManagementModeEnabled ?: (settingsStore == null))
+    }
+
+    private fun ownerAccessDeniedMessage(): String =
+        "Owner access is required. Sign in and enable Management Mode to make changes."
+
     suspend fun signInOwner(email: String, password: String): OwnerAuthResult = withContext(Dispatchers.IO) {
         val result = authTransport.signInWithPassword(email, password)
         if (result is OwnerAuthResult.Success) {
@@ -479,6 +492,7 @@ class EmployeeRepository(
         employee: EmployeeEntity,
         pendingPhotoUri: Uri? = null
     ): AddEmployeeResult = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) return@withContext AddEmployeeResult.ValidationError(ownerAccessDeniedMessage())
         val cleanId = employee.employeeId.trim()
         val cleanName = employee.fullName.trim()
         val cleanDesignation = employee.designation.trim()
@@ -565,6 +579,7 @@ class EmployeeRepository(
         pendingPhotoUri: Uri? = null,
         removeExistingPhoto: Boolean = false
     ): UpdateEmployeeResult = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) return@withContext UpdateEmployeeResult.ValidationError(ownerAccessDeniedMessage())
         val cleanId = updated.employeeId.trim()
         val cleanName = updated.fullName.trim()
         val cleanDesignation = updated.designation.trim()
@@ -724,6 +739,7 @@ class EmployeeRepository(
         leavingDate: String?,
         departureRemarks: String?
     ): UpdateEmployeeResult = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) return@withContext UpdateEmployeeResult.ValidationError(ownerAccessDeniedMessage())
         if (newStatus != EmploymentStatus.ACTIVE) {
             val dateErr = EmployeeValidator.validateOptionalDate(leavingDate.orEmpty(), "Leaving Date")
             if (dateErr != null) {
@@ -768,6 +784,7 @@ class EmployeeRepository(
     }
 
     suspend fun deleteEmployee(employeeId: String) = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) return@withContext
         val existing = employeeDao.getEmployeeById(employeeId)
         employeeDao.deleteEmployeeWithHistory(employeeId)
         existing?.photoPath?.let { path ->
@@ -778,12 +795,14 @@ class EmployeeRepository(
     }
 
     suspend fun deleteAllEmployees() = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) return@withContext
         employeeDao.deleteAllWithHistory()
         val photoDir = photoStorageDir()
         photoDir.listFiles()?.forEach { runCatching { it.delete() } }
     }
 
     suspend fun updateEmployeePhoto(employee: EmployeeEntity, sourceUri: Uri): String? = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) return@withContext null
         val processed = PhotoImageProcessor.processAndSaveFromUri(context, employee.employeeId, sourceUri, photoStorageDir())
             ?: return@withContext null
         val oldPath = employee.photoPath
@@ -829,6 +848,7 @@ class EmployeeRepository(
     }
 
     suspend fun removeEmployeePhoto(employee: EmployeeEntity) = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) return@withContext
         val oldPath = employee.photoPath
         val now = System.currentTimeMillis()
         val oldStoragePath = if (!employee.photoHash.isNullOrBlank()) {
@@ -877,6 +897,12 @@ class EmployeeRepository(
         allowOverwriteExisting: Boolean,
         onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
     ): BulkPhotoImportResult = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) {
+            val deniedItems = preview.matched.map { candidate ->
+                BulkPhotoItemResult(candidate, BulkPhotoItemStatus.FAILED, ownerAccessDeniedMessage())
+            }
+            return@withContext BulkPhotoImportResult(0, 0, 0, 0, 0, deniedItems)
+        }
         val itemResults = mutableListOf<BulkPhotoItemResult>()
         val targets = mutableListOf<MatchedPhotoCandidate>()
 
@@ -1326,6 +1352,17 @@ class EmployeeRepository(
     suspend fun syncVerifiedExcelRoster(
         overwriteConflicts: Boolean = false
     ): VerifiedRosterSyncReport = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) {
+            val now = System.currentTimeMillis()
+            return@withContext VerifiedRosterSyncReport(
+                executedAt = now, backupFileName = null,
+                sourceRecordCount = InitialEmployeeSeed.verifiedRecords.size,
+                updatedIds = emptyList(), newlyAddedIds = emptyList(), unchangedIds = emptyList(),
+                conflicts = emptyList(), unmatchedExisting = emptyList(),
+                failed = listOf(FailedRosterRecord("AUTH", "Owner Authorization", ownerAccessDeniedMessage())),
+                warnings = emptyList(), totalRecordsInDatabase = employeeDao.getAllEmployeesOnce().size
+            )
+        }
         val now = System.currentTimeMillis()
         val existingEmployees = employeeDao.getAllEmployeesOnce()
         val existingHistory = employeeDao.getAllStatusHistoryOnce()
@@ -1504,6 +1541,7 @@ class EmployeeRepository(
         stagedPhotoFiles: Map<String, File> = emptyMap(),
         replaceExistingDatabase: Boolean
     ): ImportExecutionResult = withContext(Dispatchers.IO) {
+        if (!hasOwnerManagementAccess()) return@withContext ImportExecutionResult.Failure(ownerAccessDeniedMessage())
         val validation = EmployeeValidator.validateImportBatch(candidates)
         if (validation.validEmployees.isEmpty()) {
             val reason = validation.errors.firstOrNull()
