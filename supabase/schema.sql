@@ -153,6 +153,15 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.employee_photos FROM ano
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.status_history FROM anon;
 REVOKE ALL ON TABLE public.app_owners FROM anon;
 
+-- TRUNCATE bypasses Row Level Security, so explicitly deny it to all client roles.
+REVOKE TRUNCATE ON TABLE
+    public.employees,
+    public.employee_photos,
+    public.status_history,
+    public.section_profiles,
+    public.app_owners
+FROM anon, authenticated;
+
 GRANT SELECT ON TABLE public.employees TO anon;
 GRANT SELECT ON TABLE public.employee_photos TO anon;
 GRANT SELECT ON TABLE public.status_history TO anon;
