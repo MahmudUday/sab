@@ -120,7 +120,7 @@ class SettingsDataStore(private val context: Context) {
             null
         }
         if (sessionText != null) {
-            val fields = sessionText.split("\\n", limit = 5)
+            val fields = sessionText.split("\n", limit = 5)
             if (fields.size == 5 && fields[0].isNotBlank() && fields[1].isNotBlank()) {
                 return OwnerSession(
                     accessToken = fields[0],
@@ -161,7 +161,7 @@ class SettingsDataStore(private val context: Context) {
             legacySession.expiresAtEpochSec.toString(),
             legacySession.userId,
             legacySession.email
-        ).joinToString("\\n")
+        ).joinToString("\n")
         // If encryption fails, leave legacy values untouched so the user is not locked out.
         val encrypted = runCatching { OwnerSessionCrypto.encrypt(serialized) }.getOrNull() ?: return
         context.dataStore.edit { prefs ->
@@ -224,7 +224,7 @@ class SettingsDataStore(private val context: Context) {
             session.expiresAtEpochSec.toString(),
             session.userId,
             session.email
-        ).joinToString("\\n")
+        ).joinToString("\n")
         val encrypted = OwnerSessionCrypto.encrypt(serialized)
         context.dataStore.edit { prefs ->
             prefs[Keys.ENCRYPTED_OWNER_SESSION] = encrypted
