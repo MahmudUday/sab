@@ -188,53 +188,72 @@ fun DashboardScreen(
 
             item(key = "workforce_overview_title", contentType = "section_intro") {
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(28.dp))
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(26.dp))
                         .background(
                             Brush.linearGradient(
-                                listOf(
-                                    Color(0xFF101B2D),
-                                    Color(0xFF11131C),
-                                    Color(0xFF211638)
+                                colors = listOf(
+                                    Color(0xFF090B12),
+                                    Color(0xFF101827),
+                                    Color(0xFF171326)
                                 )
                             )
                         )
                         .border(
                             1.dp,
-                            Brush.linearGradient(listOf(sabColors.accent.copy(alpha = 0.65f),
-                                sabColors.silver.copy(alpha = 0.18f), Color(0xFF9666F5).copy(alpha = 0.45f))),
-                            RoundedCornerShape(28.dp)
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    sabColors.accent.copy(alpha = 0.58f),
+                                    Color(0xFFB8C4D8).copy(alpha = 0.16f),
+                                    Color(0xFF9666F5).copy(alpha = 0.34f)
+                                )
+                            ),
+                            RoundedCornerShape(26.dp)
                         )
-                        .padding(20.dp)
+                        .padding(19.dp)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(sabColors.statusActive)
+                                    )
+                                    Text(
+                                        "SAB  /  PEOPLE OPERATIONS",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = sabColors.accent
+                                    )
+                                }
                                 Text(
-                                    "WORKFORCE OVERVIEW",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = sabColors.accent
-                                )
-                                Text(
-                                    "People, at a glance.",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    "Your workforce,\nat a glance.",
+                                    style = MaterialTheme.typography.headlineSmall,
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold,
+                                    lineHeight = MaterialTheme.typography.headlineSmall.lineHeight,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    "Your live employee directory",
+                                    "A clear view of people, teams and employee status.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFB8C1D1),
                                     maxLines = 2,
@@ -242,19 +261,20 @@ fun DashboardScreen(
                                 )
                             }
                             Box(
-                                modifier = Modifier.size(58.dp)
+                                modifier = Modifier
+                                    .size(58.dp)
                                     .clip(RoundedCornerShape(19.dp))
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(
-                                                sabColors.accent.copy(alpha = 0.24f),
-                                                Color(0xFF9666F5).copy(alpha = 0.20f)
+                                            colors = listOf(
+                                                sabColors.accent.copy(alpha = 0.22f),
+                                                Color(0xFF9666F5).copy(alpha = 0.16f)
                                             )
                                         )
                                     )
                                     .border(
                                         1.dp,
-                                        sabColors.accent.copy(alpha = 0.42f),
+                                        sabColors.accent.copy(alpha = 0.38f),
                                         RoundedCornerShape(19.dp)
                                     ),
                                 contentAlignment = Alignment.Center
@@ -263,28 +283,40 @@ fun DashboardScreen(
                                     Icons.Outlined.Groups,
                                     contentDescription = null,
                                     tint = Color(0xFFEAF3FF),
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(29.dp)
                                 )
                             }
                         }
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                uiState.totalCount.toString(),
-                                style = MaterialTheme.typography.displaySmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                            Text(
-                                "TOTAL STAFF",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = sabColors.accent,
-                                modifier = Modifier.padding(bottom = 7.dp)
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "EMPLOYEE DIRECTORY",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF9DAABD)
+                                )
+                                Text(
+                                    "All departments in one place",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White
+                                )
+                            }
+                            Surface(
+                                color = sabColors.accent.copy(alpha = 0.12f),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(0.75.dp, sabColors.accent.copy(alpha = 0.30f))
+                            ) {
+                                Text(
+                                    "OVERVIEW",
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sabColors.accent
+                                )
+                            }
                         }
                     }
                 }
