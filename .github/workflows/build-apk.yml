@@ -87,6 +87,12 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            KEY_SHA1="$(keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" | awk -F': ' '/SHA1:/ {gsub(":", "", $2); print toupper($2); exit}')"
+            echo "Permanent keystore alias upload SHA1: $KEY_SHA1"
+            if [ "$KEY_SHA1" != "0FE30DD0AFC30AEF416233CA63DC00447C898E28" ]; then
+              echo "::error::KEYSTORE_BASE64 does not contain the registered permanent upload key. Check the GitHub secret; do not replace the expected fingerprint."
+              exit 1
+            fi
             KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks" \
               ./gradlew :app:assembleRelease \
               -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
@@ -117,8 +123,9 @@ jobs:
           test -x "$APKSIGNER" && test -x "$AAPT"
 
           CERT_SHA1="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-1 digest:/ {gsub(":", "", $2); print toupper($2); exit}')"
+          echo "Built APK signing certificate SHA1: $CERT_SHA1"
           if [ "$CERT_SHA1" != "$EXPECTED_SIGNING_CERT_SHA1" ]; then
-            echo "::error::Release APK signing certificate changed. In-app update would fail."
+            echo "::error::Release APK signing certificate differs from the permanent upload key. In-app update would fail."
             exit 1
           fi
 
