@@ -383,7 +383,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Quick Actions Row
+            // Premium quick actions
             item(key = "quick_actions", contentType = "actions") {
                 Column(
                     modifier = Modifier
@@ -391,49 +391,44 @@ fun DashboardScreen(
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Text(
+                        "QUICK ACCESS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = sabColors.silver,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Button(
-                            onClick = { onNavigateToDirectoryWithStatus(null) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("dashboard_browse_directory_button")
-                        ) {
-                            Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Search Directory", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(
-                            onClick = onNavigateToSections,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("dashboard_sections_button")
-                        ) {
-                            Icon(Icons.Outlined.ManageAccounts, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Leadership", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        DashboardActionCard(
+                            title = "Search Directory",
+                            subtitle = "Find employee records",
+                            icon = Icons.Outlined.Search,
+                            tint = sabColors.accent,
+                            modifier = Modifier.weight(1f).testTag("dashboard_browse_directory_button"),
+                            onClick = { onNavigateToDirectoryWithStatus(null) }
+                        )
+                        DashboardActionCard(
+                            title = "Leadership",
+                            subtitle = "View management",
+                            icon = Icons.Outlined.ManageAccounts,
+                            tint = Color(0xFFB69BFF),
+                            modifier = Modifier.weight(1f).testTag("dashboard_sections_button"),
+                            onClick = onNavigateToSections
+                        )
                     }
-
                     if (uiState.isManagementMode) {
-                        OutlinedButton(
+                        DashboardActionCard(
+                            title = "Add New Staff Member",
+                            subtitle = "Create an employee profile",
+                            icon = Icons.Outlined.PersonAdd,
+                            tint = sabColors.statusActive,
+                            modifier = Modifier.fillMaxWidth().testTag("dashboard_add_employee_button"),
                             onClick = onAddEmployeeClick,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("dashboard_add_employee_button")
-                        ) {
-                            Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add New Staff Member", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                            compact = true
+                        )
                     }
                 }
             }
@@ -640,6 +635,73 @@ fun DashboardScreen(
                 }
 
 
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardActionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(19.dp),
+        color = Color.Transparent,
+        border = BorderStroke(0.8.dp, tint.copy(alpha = 0.30f)),
+        modifier = modifier.height(if (compact) 66.dp else 88.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            tint.copy(alpha = 0.15f),
+                            Color(0xFF111521),
+                            Color(0xFF0B0E15)
+                        )
+                    )
+                )
+                .padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(tint.copy(alpha = 0.15f))
+                    .border(0.8.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF9BA7BA),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
