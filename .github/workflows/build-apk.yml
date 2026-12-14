@@ -97,7 +97,8 @@ jobs:
               ./gradlew :app:assembleRelease \
               -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
               -Dorg.gradle.workers.max=2 \
-              --no-daemon
+              --no-daemon \
+              --refresh-dependencies
           else
             echo "::error::Permanent release keystore secrets are missing. Refusing to create an APK signed with a temporary key."
             exit 1
