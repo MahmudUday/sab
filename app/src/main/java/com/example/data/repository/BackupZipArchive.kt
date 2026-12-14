@@ -36,25 +36,42 @@ object BackupZipArchive {
         employees: List<EmployeeEntity>,
         statusHistory: List<StatusHistoryEntity>
     ) {
-        val jsonContent = BackupSerializer.toJsonBackup(
+        val jsonBytes = BackupSerializer.toJsonBackup(
             employees = employees,
             statusHistory = statusHistory,
             usePortablePhotoNames = true
-        )
+        ).toByteArray(Charsets.UTF_8)
+        require(jsonBytes.size.toLong() <= MAX_JSON_BYTES) {
+            "Backup JSON exceeds maximum allowed size."
+        }
+
+        val photoEntries = employees.mapNotNull { emp ->
+            val path = emp.photoPath ?: return@mapNotNull null
+            val file = File(path)
+            if (!file.exists() || !file.isFile) return@mapNotNull null
+            portablePhotoEntryName(emp.employeeId, file.name) to file
+        }.distinctBy { it.first }
+
+        require(photoEntries.size <= MAX_PHOTO_ENTRIES) {
+            "Backup contains too many photo files."
+        }
+        var expandedBytes = jsonBytes.size.toLong()
+        photoEntries.forEach { (_, file) ->
+            require(file.length() <= MAX_PHOTO_BYTES) {
+                "Photo '${file.name}' exceeds maximum backup size."
+            }
+            expandedBytes += file.length()
+            require(expandedBytes <= MAX_TOTAL_EXPANDED_BYTES) {
+                "Backup exceeds maximum total expanded size."
+            }
+        }
 
         ZipOutputStream(outputStream.buffered()).use { zip ->
             zip.putNextEntry(ZipEntry(BACKUP_JSON_ENTRY))
-            zip.write(jsonContent.toByteArray(Charsets.UTF_8))
+            zip.write(jsonBytes)
             zip.closeEntry()
 
-            val writtenNames = mutableSetOf<String>()
-            employees.forEach { emp ->
-                val path = emp.photoPath ?: return@forEach
-                val file = File(path)
-                if (!file.exists() || !file.isFile) return@forEach
-                val entryName = portablePhotoEntryName(emp.employeeId, file.name)
-                if (!writtenNames.add(entryName)) return@forEach
-
+            photoEntries.forEach { (entryName, file) ->
                 zip.putNextEntry(ZipEntry(entryName))
                 FileInputStream(file).use { input ->
                     input.copyTo(zip)
