@@ -435,11 +435,17 @@ class EmployeeRepository(
 
     suspend fun signOutOwner() = withContext(Dispatchers.IO) {
         val token = cachedOwnerSession?.accessToken
+        // Revoke local access immediately, even if the remote sign-out request fails.
         cachedOwnerSession = null
-        if (!token.isNullOrBlank()) {
-            authTransport.signOut(token)
+        stopRealtime()
+        try {
+            if (!token.isNullOrBlank()) {
+                authTransport.signOut(token)
+            }
+        } finally {
+            // Local encrypted credentials must never survive a failed/offline logout.
+            settingsStore?.clearOwnerSession()
         }
-        settingsStore?.clearOwnerSession()
     }
 
     suspend fun ensureFreshOwnerSession(): OwnerSession? = withContext(Dispatchers.IO) {
