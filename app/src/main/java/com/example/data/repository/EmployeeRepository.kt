@@ -32,6 +32,7 @@ import com.example.data.remote.SupabaseEmployeeTransport
 import com.example.data.remote.SupabasePhotoTransport
 import com.example.data.remote.SupabaseRealtimeClient
 import com.example.data.remote.SupabaseSectionProfileRecord
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
@@ -1487,6 +1488,8 @@ class EmployeeRepository(
                 stagedPhotoFiles = extracted.stagedPhotoFiles,
                 replaceExistingDatabase = replaceExistingDatabase
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             ImportExecutionResult.Failure(t.message ?: "Invalid ZIP backup archive.")
         } finally {
@@ -1606,6 +1609,13 @@ class EmployeeRepository(
                     )
                 )
             }
+        } catch (cancelled: CancellationException) {
+            newlyCreatedPhotoFiles.forEach { file ->
+                if (!isFileReferencedByAnyEmployee(file.absolutePath)) {
+                    runCatching { file.delete() }
+                }
+            }
+            throw cancelled
         } catch (t: Throwable) {
             newlyCreatedPhotoFiles.forEach { file ->
                 if (!isFileReferencedByAnyEmployee(file.absolutePath)) {
