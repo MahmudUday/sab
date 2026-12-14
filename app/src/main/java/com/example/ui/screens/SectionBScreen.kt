@@ -121,7 +121,7 @@ fun SectionBScreen(
                                     )
                                 )
                             )
-                             .padding(horizontal = 18.dp, vertical = 20.dp),
+                            .padding(horizontal = 18.dp, vertical = 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
