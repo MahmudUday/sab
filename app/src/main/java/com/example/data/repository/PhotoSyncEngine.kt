@@ -8,6 +8,7 @@ import com.example.data.model.PhotoSyncStatus
 import com.example.data.remote.RemotePhotoRecord
 import com.example.data.remote.SupabaseConfig
 import com.example.data.remote.SupabasePhotoTransport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -509,7 +510,13 @@ class PhotoSyncEngine(
     ): Result<T> {
         var attempt = 0
         while (true) {
-            val res = runCatching { block() }.getOrElse { Result.failure(it) }
+            val res = try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Result.failure(error)
+            }
             if (res.isSuccess || attempt >= maxRetries) {
                 return res
             }
