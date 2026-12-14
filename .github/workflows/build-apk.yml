@@ -126,7 +126,7 @@ jobs:
           SIGNER_REPORT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
           echo "APK signer verification report:"
           printf '%s\n' "$SIGNER_REPORT"
-          CERT_SHA1="$(printf '%s\\n' "$SIGNER_REPORT" | sed -nE 's/.*SHA-1 digest: *([[:xdigit:]:]+).*/\\1/p' | head -n 1 | tr -d '[: :]' | tr '[:lower:]' '[:upper:]')"
+          CERT_SHA1="$(printf '%s\n' "$SIGNER_REPORT" | sed -nE 's/.*SHA-1 digest: *([[:xdigit:]:]+).*/\1/p' | head -n 1 | tr -d ': ' | tr '[:lower:]' '[:upper:]')"
           if [ -z "$CERT_SHA1" ]; then
             echo "::error::Could not read the APK signing certificate digest from apksigner output."
             exit 1
