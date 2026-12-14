@@ -436,28 +436,46 @@ fun DashboardScreen(
             if (uiState.isManagementMode && uiState.verificationFlaggedEmployees.isNotEmpty()) {
                 item(key = "verification_banner", contentType = "banner") {
                     LiquidGlassCard(
-                        shape = MaterialTheme.shapes.medium,
-                        accentBorderColor = sabColors.verificationAmber.copy(alpha = 0.55f),
-                        containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.72f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
+                        shape = RoundedCornerShape(19.dp),
+                        elevated = true,
+                        accentBorderColor = sabColors.verificationAmber.copy(alpha = 0.48f),
+                        containerTint = sabColors.verificationAmberContainer.copy(alpha = 0.34f),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.WarningAmber,
-                                contentDescription = "Verification needed",
-                                tint = sabColors.verificationAmber
-                            )
+                            Box(
+                                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(sabColors.verificationAmber.copy(alpha = 0.13f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WarningAmber,
+                                    contentDescription = "Verification needed",
+                                    tint = sabColors.verificationAmber,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "Verification required",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${uiState.verificationFlaggedEmployees.size} record(s) flagged for manual review.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Text(
-                                text = "${uiState.verificationFlaggedEmployees.size} record(s) flagged for manual review.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = sabColors.verificationAmber,
-                                modifier = Modifier.weight(1f)
+                                "REVIEW",
+                                style = SabNumericBadgeStyle,
+                                color = sabColors.verificationAmber
                             )
                         }
                     }
@@ -562,35 +580,58 @@ fun DashboardScreen(
                     if (qualityIssues.isNotEmpty()) {
                         item(key = "data_quality", contentType = "quality") {
                             LiquidGlassCard(
-                                shape = MaterialTheme.shapes.large,
-                                accentBorderColor = sabColors.verificationAmber.copy(alpha = 0.42f),
+                                shape = RoundedCornerShape(23.dp),
+                                elevated = true,
+                                accentBorderColor = sabColors.verificationAmber.copy(alpha = 0.34f),
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                             ) {
-                                Column(modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(15.dp),
+                                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = sabColors.verificationAmber)
-                                        Text("Data Quality Check", style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 8.dp))
+                                        Box(
+                                            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
+                                                .background(sabColors.verificationAmber.copy(alpha = 0.13f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Outlined.WarningAmber, contentDescription = null,
+                                                tint = sabColors.verificationAmber, modifier = Modifier.size(19.dp))
+                                        }
+                                        Column(modifier = Modifier.padding(start = 9.dp)) {
+                                            Text("Data Quality Check", style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                            Text("Incomplete employee information", style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                         Spacer(Modifier.weight(1f))
-                                        Text("${qualityIssues.size} NEED REVIEW", style = SabNumericBadgeStyle,
+                                        Text("${qualityIssues.size} REVIEW", style = SabNumericBadgeStyle,
                                             color = sabColors.verificationAmber)
                                     }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f))
                                     qualityIssues.take(5).forEach { (employee, reason) ->
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                                                .background(Color.White.copy(alpha = 0.025f))
                                                 .clickable { onEmployeeClick(employee.employeeId) }
-                                                .padding(vertical = 7.dp, horizontal = 6.dp),
+                                                .padding(horizontal = 10.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text(employee.fullName, style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(reason, style = MaterialTheme.typography.bodySmall, color = sabColors.verificationAmber,
+                                                    color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium,
                                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(reason, style = MaterialTheme.typography.bodySmall,
+                                                    color = sabColors.verificationAmber, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
-                                            Text(employee.employeeId, style = SabNumericBadgeStyle,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
+                                                Text(employee.employeeId, style = SabNumericBadgeStyle,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                            }
                                         }
                                     }
                                     if (qualityIssues.size > 5) {
