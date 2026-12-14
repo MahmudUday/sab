@@ -123,7 +123,14 @@ jobs:
           AAPT="$(find "$SDK_DIR/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           test -x "$APKSIGNER" && test -x "$AAPT"
 
-          CERT_SHA1="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-1 digest:/ {gsub(":", "", $2); print toupper($2); exit}')"
+          SIGNER_REPORT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
+          echo "APK signer verification report:"
+          printf '%s\\n' "$SIGNER_REPORT"
+          CERT_SHA1="$(printf '%s\\n' "$SIGNER_REPORT" | sed -nE 's/.*SHA-1 digest: *([[:xdigit:]:]+).*/\\1/p' | head -n 1 | tr -d '[: :]' | tr '[:lower:]' '[:upper:]')"
+          if [ -z "$CERT_SHA1" ]; then
+            echo "::error::Could not read the APK signing certificate digest from apksigner output."
+            exit 1
+          fi
           echo "Built APK signing certificate SHA1: $CERT_SHA1"
           if [ "$CERT_SHA1" != "$EXPECTED_SIGNING_CERT_SHA1" ]; then
             echo "::error::Release APK signing certificate differs from the permanent upload key. In-app update would fail."
