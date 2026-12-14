@@ -48,7 +48,7 @@ object BackupSerializer {
             obj.put("customFieldsJson", emp.customFieldsJson)
             val portableName = emp.photoPath?.let { path ->
                 val file = File(path)
-                if (file.exists()) "photos/${file.name}" else null
+                if (file.exists()) BackupZipArchive.portablePhotoEntryName(emp.employeeId, file.name) else null
             }
             if (usePortablePhotoNames) {
                 obj.put("photoFileName", portableName ?: JSONObject.NULL)
