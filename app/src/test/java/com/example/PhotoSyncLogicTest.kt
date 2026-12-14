@@ -13,6 +13,7 @@ import com.example.data.remote.RemotePhotoRecord
 import com.example.data.remote.SupabasePhotoTransport
 import com.example.data.repository.PhotoSyncEngine
 import com.example.data.repository.ProcessedPhotoResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -236,6 +237,51 @@ class PhotoSyncLogicTest {
         assertEquals(1, retryAttempt.uploadedCount)
         assertEquals(0, retryAttempt.pendingRemaining)
         assertEquals(PhotoSyncStatus.SYNCED, fakeDao.getEmployeeById("468")?.photoSyncStatus)
+    }
+
+    @Test
+    fun cancellationDuringPhotoUploadPropagatesAndKeepsPendingQueue() = runBlocking {
+        fakeDao.insertEmployee(
+            EmployeeEntity(
+                employeeId = "702",
+                fullName = "Test Employee",
+                designation = "Operator",
+                status = EmploymentStatus.ACTIVE
+            )
+        )
+        val localFile = File(tempDir, "emp_702.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val hash = fakeHashFor(byteArrayOf(1, 2, 3))
+        fakeDao.applyPhotoMetadataAndEnqueueSync(
+            employeeId = "702",
+            photoPath = localFile.absolutePath,
+            photoHash = hash,
+            remotePhotoUrl = null,
+            photoSyncStatus = PhotoSyncStatus.PENDING_UPLOAD,
+            photoUpdatedAt = 7000L,
+            updatedAt = 7000L,
+            pendingPhotoSync = PendingPhotoSyncEntity(
+                employeeId = "702",
+                localFilePath = localFile.absolutePath,
+                photoHash = hash,
+                storageObjectPath = "employees/702/$hash.jpg",
+                action = PhotoSyncAction.UPLOAD,
+                enqueuedAt = 7000L
+            )
+        )
+
+        isDeviceOnline = true
+        fakeSupabase.cancelNextUpload = true
+        var cancellationPropagated = false
+        try {
+            createEngine().syncPendingPhotos()
+        } catch (_: CancellationException) {
+            cancellationPropagated = true
+        }
+
+        assertTrue(cancellationPropagated)
+        assertNotNull(fakeDao.getPendingPhotoSync("702"))
+        assertEquals(PhotoSyncStatus.PENDING_UPLOAD, fakeDao.getEmployeeById("702")?.photoSyncStatus)
+        assertEquals(0, fakeSupabase.upsertCalls)
     }
 
     @Test
@@ -522,6 +568,7 @@ class PhotoSyncLogicTest {
         var upsertCalls = 0
         var downloadCalls = 0
         var failNextUpload = false
+        var cancelNextUpload = false
 
         override fun isConfigured(): Boolean = true
 
@@ -530,6 +577,10 @@ class PhotoSyncLogicTest {
 
         override fun uploadPhoto(objectPath: String, jpegBytes: ByteArray): Result<String> {
             uploadCalls++
+            if (cancelNextUpload) {
+                cancelNextUpload = false
+                throw CancellationException("Simulated sync cancellation")
+            }
             if (failNextUpload) return Result.failure(IllegalStateException("Simulated network error"))
             storageObjects[objectPath] = jpegBytes
             return Result.success("https://supabase.test/$objectPath")
