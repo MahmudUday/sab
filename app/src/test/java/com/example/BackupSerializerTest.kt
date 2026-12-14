@@ -183,4 +183,36 @@ class BackupSerializerTest {
         }
     }
 
+
+    @Test
+    fun zipBackupKeepsPhotosDistinctWhenDifferentEmployeesHaveSameFileName() {
+        val root = File.createTempFile("zip_photo_names_", "_dir").apply {
+            delete()
+            mkdirs()
+        }
+        val firstDir = File(root, "first").apply { mkdirs() }
+        val secondDir = File(root, "second").apply { mkdirs() }
+        val firstPhoto = File(firstDir, "avatar.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val secondPhoto = File(secondDir, "avatar.jpg").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+        val staging = File(root, "staging")
+        try {
+            val employees = listOf(
+                EmployeeEntity(employeeId = "101", fullName = "First Person", designation = "Staff", photoPath = firstPhoto.absolutePath),
+                EmployeeEntity(employeeId = "102", fullName = "Second Person", designation = "Staff", photoPath = secondPhoto.absolutePath)
+            )
+            val archive = ByteArrayOutputStream()
+            BackupZipArchive.writeZipBackup(archive, employees, emptyList())
+            val extracted = BackupZipArchive.readZipBackup(ByteArrayInputStream(archive.toByteArray()), staging)
+
+            val firstEntry = extracted.payload.portablePhotoEntries["101"]
+            val secondEntry = extracted.payload.portablePhotoEntries["102"]
+            assertTrue(firstEntry != null && secondEntry != null)
+            assertTrue("Each employee must have a unique photo entry", firstEntry != secondEntry)
+            assertEquals(byteArrayOf(1, 2, 3).toList(), extracted.stagedPhotoFiles[firstEntry]?.readBytes()?.toList())
+            assertEquals(byteArrayOf(7, 8, 9).toList(), extracted.stagedPhotoFiles[secondEntry]?.readBytes()?.toList())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }
