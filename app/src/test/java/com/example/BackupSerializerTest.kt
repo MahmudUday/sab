@@ -124,7 +124,7 @@ class BackupSerializerTest {
         try {
             var rejected = false
             try {
-                BackupZipArchive.readZipBackup(ByteArrayInputStream(baos.toByteArray()), staging)
+                BackupZipArchive.readZipBackup(ByteArrayInputStream(distinctZip), staging)
             } catch (_: IllegalArgumentException) {
                 rejected = true
             }
