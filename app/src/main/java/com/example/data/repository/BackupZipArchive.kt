@@ -25,6 +25,11 @@ object BackupZipArchive {
     private const val MAX_TOTAL_EXPANDED_BYTES = 300L * 1024L * 1024L
     private const val MAX_PHOTO_ENTRIES = 1_000
 
+    fun portablePhotoEntryName(employeeId: String, fileName: String): String {
+        val safeId = employeeId.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return "photos/$safeId-$fileName"
+    }
+
     fun writeZipBackup(
         outputStream: OutputStream,
         employees: List<EmployeeEntity>,
@@ -46,7 +51,7 @@ object BackupZipArchive {
                 val path = emp.photoPath ?: return@forEach
                 val file = File(path)
                 if (!file.exists() || !file.isFile) return@forEach
-                val entryName = "photos/${file.name}"
+                val entryName = portablePhotoEntryName(emp.employeeId, file.name)
                 if (!writtenNames.add(entryName)) return@forEach
 
                 zip.putNextEntry(ZipEntry(entryName))
