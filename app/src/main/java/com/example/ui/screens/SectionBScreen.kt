@@ -60,7 +60,7 @@ fun SectionBScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
                 BrandHeader(
@@ -104,7 +104,7 @@ fun SectionBScreen(
                 val employees = counts[department].orEmpty()
                 val active = employees.count { it.status == EmploymentStatus.ACTIVE }
                 LiquidGlassCard(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(26.dp),
                     elevated = true,
                     accentBorderColor = SabTheme.colors.accent.copy(alpha = 0.36f),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).animateContentSize(tween(280, easing = FastOutSlowInEasing)).clickable {
@@ -121,7 +121,7 @@ fun SectionBScreen(
                                     )
                                 )
                             )
-                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                             .padding(horizontal = 18.dp, vertical = 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
