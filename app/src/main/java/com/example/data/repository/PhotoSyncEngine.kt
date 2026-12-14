@@ -180,15 +180,8 @@ class PhotoSyncEngine(
                             return@withPermit
                         }
 
-                        val localFile = File(item.localFilePath)
-                        if (!localFile.exists() || localFile.length() == 0L) {
-                            employeeDao.deletePendingPhotoSync(item.employeeId)
-                            val done = completedCount.incrementAndGet()
-                            onProgress(done, queue.size, "Skipped missing local photo for ID ${employee.employeeId}")
-                            return@withPermit
-                        }
-
-                        // Duplicate upload prevention: skip if already synced with same hash
+                        // Resolve already-synced entries before checking the local file. A missing
+                        // cache must never invalidate a photo that is already safely stored in cloud.
                         if (employee.photoHash == item.photoHash &&
                             employee.photoSyncStatus == PhotoSyncStatus.SYNCED &&
                             !employee.remotePhotoUrl.isNullOrBlank()
@@ -196,7 +189,35 @@ class PhotoSyncEngine(
                             employeeDao.deletePendingPhotoSync(item.employeeId)
                             deduplicated.incrementAndGet()
                             val done = completedCount.incrementAndGet()
-                            onProgress(done, queue.size, "Skipped unchanged photo for ID ${employee.employeeId}")
+                            onProgress(done, queue.size, "Skipped unchanged cloud photo for ID ${employee.employeeId}")
+                            return@withPermit
+                        }
+
+                        val localFile = File(item.localFilePath)
+                        if (!localFile.exists() || localFile.length() == 0L) {
+                            // Keep the queue visible and retryable: deleting it here would silently
+                            // lose the only pointer to an unsynced employee photo.
+                            val error = "Local photo file is missing. Restore from backup or select the photo again."
+                            failed.incrementAndGet()
+                            failedItems.add("Photo upload ID ${employee.employeeId}: $error")
+                            employeeDao.upsertPendingPhotoSync(
+                                item.copy(
+                                    attemptCount = item.attemptCount + 1,
+                                    lastAttemptAt = System.currentTimeMillis(),
+                                    lastError = error
+                                )
+                            )
+                            employeeDao.updateEmployeePhotoMetadataOnly(
+                                employeeId = employee.employeeId,
+                                photoPath = employee.photoPath,
+                                photoHash = employee.photoHash,
+                                remotePhotoUrl = employee.remotePhotoUrl,
+                                photoSyncStatus = PhotoSyncStatus.FAILED,
+                                photoUpdatedAt = employee.photoUpdatedAt,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                            val done = completedCount.incrementAndGet()
+                            onProgress(done, queue.size, "Photo needs attention for ID ${employee.employeeId}")
                             return@withPermit
                         }
 
