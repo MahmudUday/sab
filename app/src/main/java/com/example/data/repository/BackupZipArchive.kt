@@ -130,6 +130,7 @@ object BackupZipArchive {
                             val remaining = MAX_TOTAL_EXPANDED_BYTES - totalExpandedBytes
                             val written = writeBoundedFile(zip, target, minOf(MAX_PHOTO_BYTES, remaining))
                             totalExpandedBytes += written
+                            stagedPhotos[entryName] = target
                         }
                     }
                 }
