@@ -152,13 +152,14 @@ fun SettingsScreen(
                 // Appearance / Theme Selector
                 item(key = "appearance") {
                     LiquidGlassCard(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(26.dp),
                         elevated = true,
+                        accentBorderColor = sabColors.accent.copy(alpha = 0.18f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
@@ -494,7 +495,8 @@ fun SettingsScreen(
                     val photoSizeLabel = remember(stats.offlinePhotoBytes) { formatStorageBytes(stats.offlinePhotoBytes) }
 
                     LiquidGlassCard(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(26.dp),
+                        accentBorderColor = sabColors.silver.copy(alpha = 0.14f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
