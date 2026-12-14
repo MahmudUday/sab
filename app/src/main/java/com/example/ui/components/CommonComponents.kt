@@ -301,13 +301,13 @@ fun StatusBadge(
     }
 
     Surface(
-        color = bg.copy(alpha = 0.85f),
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(0.75.dp, fg.copy(alpha = 0.35f)),
+        color = bg.copy(alpha = 0.78f),
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(0.8.dp, fg.copy(alpha = 0.42f)),
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -356,7 +356,7 @@ fun EmployeeRowCard(
                         )
                     )
                 )
-                .padding(horizontal = 13.dp, vertical = 13.dp),
+                .padding(horizontal = 13.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -383,7 +383,8 @@ fun EmployeeRowCard(
                         style = SabNumericBadgeStyle,
                         color = sabColors.accent,
                         modifier = Modifier.clip(RoundedCornerShape(7.dp))
-                            .background(sabColors.accent.copy(alpha = 0.10f))
+                            .background(sabColors.accent.copy(alpha = 0.11f))
+                            .border(0.65.dp, sabColors.accent.copy(alpha = 0.25f), RoundedCornerShape(7.dp))
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                     if (employee.needsVerification) {
@@ -399,7 +400,7 @@ fun EmployeeRowCard(
                 }
                 Text(
                     text = employee.fullName,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
