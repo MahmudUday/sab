@@ -114,11 +114,11 @@ $;
 REVOKE ALL ON FUNCTION private.is_directory_owner() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.is_directory_owner() TO authenticated;
 
-CREATE OR REPLACE FUNCTION public.claim_first_owner()
+CREATE OR REPLACE FUNCTION private.claim_first_owner_impl()
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
     uid UUID := auth.uid();
@@ -133,17 +133,32 @@ BEGIN
         RETURN TRUE;
     END IF;
 
-    PERFORM pg_advisory_xact_lock(78421903);
+    PERFORM pg_catalog.pg_advisory_xact_lock(78421903);
     SELECT count(*) INTO owner_count FROM public.app_owners;
+
     IF owner_count = 0 THEN
         INSERT INTO public.app_owners (user_id, email, created_at)
-        VALUES (uid, uemail, (EXTRACT(EPOCH FROM now()) * 1000)::BIGINT)
+        VALUES (uid, uemail, (EXTRACT(EPOCH FROM pg_catalog.now()) * 1000)::BIGINT)
         ON CONFLICT (user_id) DO NOTHING;
         RETURN TRUE;
     END IF;
 
     RETURN EXISTS (SELECT 1 FROM public.app_owners WHERE user_id = uid);
 END;
+$$;
+
+REVOKE ALL ON FUNCTION private.claim_first_owner_impl() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.claim_first_owner_impl() TO authenticated;
+
+-- Keep the PostgREST RPC in public as an invoker-only wrapper.
+-- Privileged bootstrap logic lives in the non-exposed private schema.
+CREATE OR REPLACE FUNCTION public.claim_first_owner()
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+    SELECT private.claim_first_owner_impl();
 $$;
 
 REVOKE ALL ON FUNCTION public.claim_first_owner() FROM PUBLIC, anon;
