@@ -372,6 +372,75 @@ class PhotoSyncLogicTest {
     }
 
     @Test
+    fun missingLocalPhotoKeepsQueueAndReportsFailureInsteadOfSilentlyDroppingIt() = runBlocking {
+        fakeDao.insertEmployee(
+            EmployeeEntity(
+                employeeId = "650",
+                fullName = "Missing Source Photo",
+                designation = "Operator",
+                photoPath = File(tempDir, "does_not_exist.jpg").absolutePath,
+                photoHash = "missing_hash_650",
+                photoSyncStatus = PhotoSyncStatus.PENDING_UPLOAD,
+                status = EmploymentStatus.ACTIVE
+            )
+        )
+        fakeDao.upsertPendingPhotoSync(
+            PendingPhotoSyncEntity(
+                employeeId = "650",
+                localFilePath = File(tempDir, "does_not_exist.jpg").absolutePath,
+                photoHash = "missing_hash_650",
+                storageObjectPath = "employees/650/missing_hash_650.jpg",
+                action = PhotoSyncAction.UPLOAD,
+                enqueuedAt = 100L
+            )
+        )
+
+        isDeviceOnline = true
+        val summary = createEngine().syncPendingPhotos()
+
+        assertEquals(1, summary.failedCount)
+        assertEquals(1, summary.pendingRemaining)
+        assertTrue(summary.failedItems.any { it.contains("650") && it.contains("missing") })
+        assertEquals(1, fakeDao.getPendingPhotoSync("650")?.attemptCount)
+        assertEquals(PhotoSyncStatus.FAILED, fakeDao.getEmployeeById("650")?.photoSyncStatus)
+        assertEquals(0, fakeSupabase.uploadCalls)
+    }
+
+    @Test
+    fun missingLocalCacheDoesNotInvalidateAlreadySyncedCloudPhoto() = runBlocking {
+        fakeDao.insertEmployee(
+            EmployeeEntity(
+                employeeId = "651",
+                fullName = "Cloud Photo Exists",
+                designation = "Operator",
+                photoPath = File(tempDir, "missing_but_cloud_synced.jpg").absolutePath,
+                photoHash = "cloud_hash_651",
+                remotePhotoUrl = "https://supabase.test/employees/651/cloud_hash_651.jpg",
+                photoSyncStatus = PhotoSyncStatus.SYNCED,
+                status = EmploymentStatus.ACTIVE
+            )
+        )
+        fakeDao.upsertPendingPhotoSync(
+            PendingPhotoSyncEntity(
+                employeeId = "651",
+                localFilePath = File(tempDir, "missing_but_cloud_synced.jpg").absolutePath,
+                photoHash = "cloud_hash_651",
+                storageObjectPath = "employees/651/cloud_hash_651.jpg",
+                action = PhotoSyncAction.UPLOAD,
+                enqueuedAt = 100L
+            )
+        )
+
+        isDeviceOnline = true
+        val summary = createEngine().syncPendingPhotos()
+
+        assertEquals(0, summary.failedCount)
+        assertEquals(0, summary.pendingRemaining)
+        assertEquals(1, summary.deduplicatedCount)
+        assertEquals(PhotoSyncStatus.SYNCED, fakeDao.getEmployeeById("651")?.photoSyncStatus)
+    }
+
+    @Test
     fun readOnlyPhotoSyncSkipsUploadsWithoutErrorsWhilePermittingRecovery() = runBlocking {
         val localFile = File(tempDir, "emp_601_local.jpg").apply {
             writeBytes(byteArrayOf(31, 32, 33, 34))
